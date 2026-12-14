@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 import config
-from core.aggregation import FAKE, REAL, ImageSummary, confidence, face_verdict, summarise_image
+from core.aggregation import FAKE, REAL, ImageSummary, OverallVerdict, combine, confidence, face_verdict, summarise_image
 from core.face_detection import FaceBox, FaceDetector, crop_face, draw_boxes
 from core.inference import DeepfakeClassifier
 
@@ -39,6 +39,10 @@ class ImageResult:
     threshold: float
     seconds: float
     extra: dict = field(default_factory=dict)
+    ai_p: float | None = None          # P(whole image is AI-generated); None when that detector is unavailable
+    ai_verdict: str | None = None
+    ai_threshold: float | None = None
+    overall: OverallVerdict | None = None
 
 
 def crop_faces(frame_bgr: np.ndarray, boxes: list[FaceBox], classifier: DeepfakeClassifier) -> list[np.ndarray]:
@@ -63,9 +67,10 @@ def annotate(frame_bgr: np.ndarray, faces: list[FaceResult]) -> np.ndarray:
 
 
 class ImageDetector:
-    def __init__(self, classifier: DeepfakeClassifier, face_detector: FaceDetector) -> None:
+    def __init__(self, classifier: DeepfakeClassifier, face_detector: FaceDetector, ai_detector=None) -> None:
         self.classifier = classifier
         self.face_detector = face_detector
+        self.ai_detector = ai_detector
 
     def analyze(self, image_bgr: np.ndarray, margin: float = config.UNCERTAINTY_MARGIN) -> ImageResult:
         start = time.perf_counter()
@@ -74,6 +79,12 @@ class ImageDetector:
         probs = self.classifier.predict(crops).tolist()
         faces = build_face_results(boxes, crops, probs, self.classifier.threshold, margin)
         summary = summarise_image([f.p_fake for f in faces], self.classifier.threshold, margin)
+        ai_p = ai_verdict = ai_threshold = None
+        if self.ai_detector is not None:
+            ai_threshold = self.ai_detector.threshold
+            ai_p = float(self.ai_detector.predict([image_bgr[:, :, ::-1]])[0])
+            ai_verdict = face_verdict(ai_p, ai_threshold, margin)
         h, w = image_bgr.shape[:2]
         return ImageResult(w, h, annotate(image_bgr, faces), faces, summary, self.classifier.threshold,
-                           time.perf_counter() - start, {"skipped_small_faces": skipped_small})
+                           time.perf_counter() - start, {"skipped_small_faces": skipped_small},
+                           ai_p, ai_verdict, ai_threshold, combine(summary.verdict, ai_verdict))

@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import config
-from components.shared import add_history, analyze_image_cached, detectors_or_stop
+from components.shared import add_history, ai_detector_error, analyze_image_cached, detectors_or_stop
 from components.styling import PLOTLY_LAYOUT, VERDICT_HEX, evidence_meter, pill, stats_row, verdict_block
 from utils.helpers import format_duration
 from utils.validators import ValidationError
@@ -28,47 +28,71 @@ def probability_chart(faces) -> go.Figure:
 
 def render() -> None:
     st.title("Image analyzer")
-    st.markdown('<p class="df-lede">Each detected face is cropped and scored separately. '
-                "If faces disagree, you will see every result, not just a single label.</p>", unsafe_allow_html=True)
+    st.markdown('<p class="df-lede">Two independent checks run on every image: whether the whole picture was made by an '
+                "AI image generator, and whether any face in it was swapped or reenacted. Every face gets its own result.</p>",
+                unsafe_allow_html=True)
 
     with st.sidebar:
         st.markdown("#### Image settings")
         margin = st.slider("Uncertain band (± around threshold)", 0.0, 0.25, config.UNCERTAINTY_MARGIN, 0.01,
-                           help="Probabilities this close to the threshold are reported as Uncertain.")
+                           help="Probabilities this close to a detector's threshold are reported as Uncertain.")
 
     upload = st.file_uploader("Upload an image", type=list(config.ALLOWED_IMAGE_EXT),
                               help=f"Up to {config.MAX_IMAGE_MB} MB.")
     if upload is None:
-        st.info("Choose a JPG, PNG or WEBP file with at least one clearly visible face.")
+        st.info("Choose a JPG, PNG or WEBP file. Photos with a clearly visible face get both checks; "
+                "other images get the AI-generated check only.")
         return
 
     detectors_or_stop()
     data = upload.getvalue()
     try:
-        with st.spinner("Detecting and classifying faces..."):
+        with st.spinner("Running the AI-generated and face-swap checks..."):
             result = analyze_image_cached(upload.name, data, margin)
     except ValidationError as exc:
         st.error(str(exc))
         return
 
-    # record each distinct analysis once per session
-    key = (upload.name, len(data), margin)
-    if st.session_state.get("last_image_key") != key:
-        st.session_state["last_image_key"] = key
-        top = max((f.p_fake for f in result.faces), default=None)
-        add_history("Image", upload.name, result.summary.verdict, top, result.seconds)
-
     top_p = max((f.p_fake for f in result.faces), default=None)
-    verdict_block(result.summary.verdict, result.summary.explanation, top_p, result.threshold, margin,
-                  score_label="highest face fake probability")
+    overall = result.overall
+    key = (upload.name, len(data), margin)
+    if st.session_state.get("last_image_key") != key:  # record each distinct analysis once per session
+        st.session_state["last_image_key"] = key
+        add_history("Image", upload.name, overall.verdict, result.seconds, ai_p=result.ai_p, face_p=top_p)
+
+    verdict_block(overall.verdict, overall.explanation, None, result.threshold, margin)
+
+    ai_col, face_col = st.columns(2)
+    with ai_col:
+        with st.container(border=True):
+            st.markdown("#### AI-generated check")
+            st.caption("Whole image, CLIP-based detector.")
+            if result.ai_p is None:
+                st.markdown(pill("Not available", VERDICT_HEX["No face detected"]), unsafe_allow_html=True)
+                st.caption(f"The AI-generated detector could not be loaded. {ai_detector_error() or ''}")
+            else:
+                st.markdown(pill(result.ai_verdict, VERDICT_HEX[result.ai_verdict]), unsafe_allow_html=True)
+                stats_row([("AI-generated probability", f"{result.ai_p:.1%}"), ("Threshold", f"{result.ai_threshold:.3f}")])
+                st.markdown(evidence_meter(result.ai_p, result.ai_threshold, margin), unsafe_allow_html=True)
+    with face_col:
+        with st.container(border=True):
+            st.markdown("#### Face-swap check")
+            st.caption("Each face, EfficientNet-B0 trained on FaceForensics++.")
+            st.markdown(pill(result.summary.verdict, VERDICT_HEX.get(result.summary.verdict, VERDICT_HEX["No face detected"])),
+                        unsafe_allow_html=True)
+            if top_p is None:
+                st.caption(result.summary.explanation)
+            else:
+                stats_row([("Highest face fake probability", f"{top_p:.1%}"), ("Threshold", f"{result.threshold:.3f}")])
+                st.markdown(evidence_meter(top_p, result.threshold, margin), unsafe_allow_html=True)
 
     stats_row([("Faces analysed", str(len(result.faces))), ("Image size", f"{result.width}×{result.height}"),
-               ("Processing time", format_duration(result.seconds)), ("Threshold", f"{result.threshold:.3f}")])
+               ("Processing time", format_duration(result.seconds))])
 
     skipped = result.extra.get("skipped_small_faces", 0)
     if skipped:
-        st.warning(f"{skipped} face(s) smaller than {config.FACE_MIN_SIZE}px were ignored: they are too small "
-                   "to judge reliably. Use a higher-resolution or closer crop.")
+        st.warning(f"{skipped} face(s) smaller than {config.FACE_MIN_SIZE}px were ignored by the face-swap check: they are "
+                   "too small to judge reliably. Use a higher-resolution or closer crop.")
 
     left, right = st.columns(2)
     left.image(data, caption="Original", width="stretch")

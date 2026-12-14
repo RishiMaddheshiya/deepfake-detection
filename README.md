@@ -1,6 +1,11 @@
 # Deepfake Detection: Image & Video Analyzer
 
-An end-to-end deepfake detector with a Streamlit interface. It finds every face in an uploaded image or short video, crops it, scores it with a classifier fine-tuned on **FaceForensics++**, and explains the result per face and per frame. Probabilities close to the decision threshold are reported as **Uncertain** instead of being forced into Real or Fake.
+An end-to-end deepfake detector with a Streamlit interface. Every uploaded image or short video goes through two independent checks:
+
+1. **AI-generated check:** a frozen CLIP vision transformer plus a linear head scores the whole image, or every sampled video frame, for signs of an AI image or video generator.
+2. **Face-swap check:** every face is detected, cropped and scored by an EfficientNet-B0 fine-tuned on **FaceForensics++**.
+
+Results are explained per face and per frame. Probabilities close to a detector's threshold are reported as **Uncertain** instead of being forced into Real or Fake, and the overall verdict is Fake when either check is confident.
 
 **Live demo:** [deepfake-detection-byrishi.streamlit.app](https://deepfake-detection-byrishi.streamlit.app) | **Model weights:** [metallurgical/deepfake-effnet-b0-ffpp](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp) on Hugging Face
 
@@ -54,7 +59,23 @@ EfficientNet-B0 was picked over XceptionNet (22.9 M params), larger EfficientNet
 
 Access to FaceForensics++ requires accepting its terms via the [request form](https://github.com/ondyari/FaceForensics). The data is not redistributed in this repository.
 
-## Results
+## AI-generated image and video detector
+
+Face-swap detectors do not see fully generated images: nothing was swapped, so the blending artefacts they look for are absent. The second detector targets these.
+
+| | |
+|---|---|
+| Backbone | CLIP ViT-B/16 or ViT-L/14 (Hugging Face Transformers), **frozen**; ViT-B/16 is kept unless ViT-L/14 is at least 0.02 ROC-AUC better on validation (4x faster on CPU) |
+| Head | logistic regression on L2-normalised pooled features |
+| Training data | OpenFake (modern proprietary and open generators), Community Forensics-Small (thousands of mostly diffusion generators), real FF++ video frames; every training image is re-encoded as JPEG so file format cannot leak the label |
+| Validation | Community Forensics generators held out from training: selects C, backbone and threshold |
+| Test (used once) | OpenFake held-out generators (e.g. Nano Banana Pro, GPT-image, Midjourney 7, Ideogram), DF26 2026 video generators (Veo 3.1, Kling 3.0, Grok Imagine, Wan, Hunyuan, LTX), StyleGAN faces (140k Real and Fake Faces), real FF++ test videos (false-alarm rate) |
+
+Frozen CLIP features are used because they generalise to unseen generators far better than detectors trained end to end (Ojha et al., CVPR 2023; Cozzolino et al., CVPRW 2024). Training runs in `notebooks/kaggle_ai_detector.ipynb`; results are written to `outputs/evaluation_ai/` and shown on the Model performance page.
+
+**Results:** pending the Kaggle training run. They will be added here from `outputs/evaluation_ai/RESULTS.md`, and no number is filled in beforehand.
+
+## Results (face-swap model)
 
 All numbers below come from held-out data via `training/evaluate.py` (full output: [`outputs/evaluation/RESULTS.md`](outputs/evaluation/RESULTS.md), [`metrics.json`](outputs/evaluation/metrics.json)). The decision threshold (**0.652**) was chosen on the validation split; test data played no part in training, checkpoint selection or threshold choice.
 
@@ -107,7 +128,8 @@ core/
   preprocessing.py         crop -> normalised tensor (shared by evaluation and app)
   frame_extraction.py      video metadata and evenly spaced frame sampling
   model.py                 timm backbone with single-logit head
-  inference.py             batched, device-aware classifier
+  inference.py             batched, device-aware face-swap classifier
+  ai_detector.py           CLIP-based AI-generated image / frame detector
   aggregation.py           face / image / video verdict rules
 models/
   model_loader.py          finds weights locally or on the Hugging Face Hub
@@ -119,8 +141,11 @@ training/
   dataset.py               datasets and augmentations
   train.py                 fine-tuning with early stopping
   evaluate.py              metrics, plots, threshold calibration
-  upload_model.py          push weights to a Hugging Face model repo
-notebooks/kaggle_train.ipynb  full training run on a free Kaggle GPU
+  upload_model.py          push weights to a Hugging Face model repo (--kind face | ai)
+  ai_prepare_features.py   stream real/AI images + video frames, extract CLIP features
+  ai_train_eval.py         train the AI-generated head, select on unseen generators, test, export
+notebooks/kaggle_train.ipynb        face-swap model training on a free Kaggle GPU
+notebooks/kaggle_ai_detector.ipynb  AI-generated detector training on a free Kaggle GPU
 utils/                     upload validation and helpers
 assets/                    YuNet face detector (MIT licence, 230 KB)
 outputs/evaluation/        metrics.json, RESULTS.md, plots
@@ -176,7 +201,7 @@ The app runs on the free Streamlit Community Cloud straight from this GitHub rep
 
 ## Limitations
 
-- Trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows), and fully synthetic (GAN/diffusion) faces are out of scope.
+- The face-swap model was trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows). Fully generated images are handled by the separate AI-generated detector, which also misses some new generators.
 - Only faces are analysed. Audio, body and background manipulations are not.
 - Small (< 40 px), profile, occluded or heavily filtered faces reduce reliability.
 - Sensitive to compression it never saw in training. In our checks, a real face that scored 0.004 as a still photo scored 0.65 on average after re-encoding with the old MPEG-4 Part 2 (`mp4v`) codec, while the same clip encoded with H.264 scored 0.11 (Real). Old scanned photos can land in the Uncertain band for the same reason.

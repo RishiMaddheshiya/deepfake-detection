@@ -4,13 +4,35 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from components.shared import cached_model_status, go_to, load_evaluation
+from components.shared import cached_ai_model_status, cached_model_status, go_to, load_evaluation
 from components.styling import ACCENT, VERDICT_HEX, esc, pill, pretty_arch, stats_row
+
+
+def _ai_card(status: dict, evaluation: dict | None) -> None:
+    with st.container(border=True):
+        st.markdown("#### AI-generated detector")
+        meta = status.get("meta")
+        if not status["available"]:
+            st.markdown(pill("Not loaded", VERDICT_HEX["Fake"]), unsafe_allow_html=True)
+            st.markdown(f'<p class="df-muted">{esc(status.get("note", ""))}</p>', unsafe_allow_html=True)
+            return
+        st.markdown(pill("Ready" if meta else status.get("note", "Configured"), VERDICT_HEX["Real"]), unsafe_allow_html=True)
+        if evaluation:
+            ev = evaluation["evaluations"]
+            items = []
+            if "openfake_test" in ev:
+                items.append(("ROC-AUC, unseen image generators", f"{ev['openfake_test']['image'].get('roc_auc', 0):.3f}"))
+            if "df26" in ev:
+                items.append(("ROC-AUC, 2026 video generators", f"{ev['df26']['video'].get('roc_auc', 0):.3f}"))
+            if items:
+                stats_row(items)
+        st.caption("CLIP vision transformer + linear head, run on the whole image or frame. "
+                   f"Source: {status['source']}.")
 
 
 def _model_card(status: dict) -> None:
     with st.container(border=True):
-        st.markdown("#### Model")
+        st.markdown("#### Face-swap model")
         if not status["available"]:
             st.markdown(pill("Not loaded", VERDICT_HEX["Fake"]), unsafe_allow_html=True)
             st.markdown(f'<p class="df-muted">{esc(status.get("note", ""))}</p>', unsafe_allow_html=True)
@@ -30,7 +52,7 @@ def _model_card(status: dict) -> None:
 
 def _results_card(evaluation: dict | None) -> None:
     with st.container(border=True):
-        st.markdown("#### Held-out test results")
+        st.markdown("#### Face-swap model: held-out test results")
         if not evaluation:
             st.markdown('<p class="df-muted">No evaluation has been run for this model yet, so no accuracy is shown. '
                         "Run training/evaluate.py to produce outputs/evaluation/metrics.json.</p>", unsafe_allow_html=True)
@@ -47,9 +69,9 @@ def _results_card(evaluation: dict | None) -> None:
 
 def render() -> None:
     st.title("Deepfake forensics")
-    st.markdown('<p class="df-lede">Upload a photo or a short clip. Faces are located, cropped and scored by a '
-                "classifier trained on FaceForensics++, and every face and frame is shown with its probability so "
-                "you can check the reasoning yourself.</p>", unsafe_allow_html=True)
+    st.markdown('<p class="df-lede">Upload a photo or a short clip. Two detectors check it: one for images and videos made '
+                "by AI generators, one for swapped or reenacted faces. Every frame and face is shown with its probability "
+                "so you can check the reasoning yourself.</p>", unsafe_allow_html=True)
 
     left, right = st.columns(2)
     with left:
@@ -69,6 +91,7 @@ def render() -> None:
 
     col1, col2 = st.columns(2)
     with col1:
+        _ai_card(cached_ai_model_status(), load_evaluation("ai"))
         _model_card(cached_model_status())
     with col2:
         _results_card(load_evaluation())
@@ -82,4 +105,5 @@ def render() -> None:
         df = pd.DataFrame(history)
         st.dataframe(df.style.map(lambda v: f"color: {VERDICT_HEX.get(v, ACCENT)}", subset=["Verdict"]),
                      hide_index=True, width="stretch",
-                     column_config={"Fake probability": st.column_config.NumberColumn(format="%.3f")})
+                     column_config={"AI-generated prob.": st.column_config.NumberColumn(format="%.3f"),
+                                    "Face-swap prob.": st.column_config.NumberColumn(format="%.3f")})

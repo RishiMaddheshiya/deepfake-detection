@@ -6,11 +6,14 @@ import streamlit as st
 import config
 
 PIPELINE = [
-    ("Detect", "OpenCV YuNet finds every face; faces under 40 px are skipped as too small to judge."),
+    ("Check for AI generation", "A frozen CLIP vision transformer embeds the whole image (or each sampled video frame) "
+                                "and a linear head estimates the probability that it was made by an AI generator."),
+    ("Detect faces", "OpenCV YuNet finds every face; faces under 40 px are skipped as too small to judge."),
     ("Crop", "Each box is enlarged 1.3× to keep blending edges in view, then resized to 256 px."),
     ("Classify", "EfficientNet-B0 scores the centre 224 px and returns the probability that the face is fake."),
-    ("Decide", "Scores near the calibrated threshold are reported as Uncertain. A video's verdict needs a high "
-               "average score and a minimum share of suspicious frames."),
+    ("Decide", "Scores near each detector's calibrated threshold are reported as Uncertain. A video's verdict needs a "
+               "high average score and a minimum share of suspicious frames. The overall verdict is Fake if either "
+               "detector is confident, Real only if every check that could run says Real."),
 ]
 
 
@@ -35,13 +38,14 @@ def render() -> None:
         "(Google's DeepFakeDetection), to measure generalisation honestly.")
 
     st.markdown("#### Technology")
-    st.markdown("Python, PyTorch, timm, OpenCV, NumPy, scikit-learn, pandas, Streamlit and Plotly, running on CPU on "
-                "Streamlit Community Cloud, with weights stored in a Hugging Face model repository.")
+    st.markdown("Python, PyTorch, timm, Hugging Face Transformers (CLIP), OpenCV, NumPy, scikit-learn, pandas, Streamlit "
+                "and Plotly, running on CPU on Streamlit Community Cloud, with weights stored in Hugging Face model repositories.")
 
     st.markdown("#### Limitations")
     st.markdown(
-        "- Trained on one dataset. Accuracy falls on new generators (diffusion faces, recent face-swap apps), as the "
-        "cross-dataset results on the Model performance page show.\n"
+        "- The face-swap model was trained on one dataset and generalises poorly to new face-swap methods.\n"
+        "- The AI-generated detector is trained on many generators but still misses some new ones, and heavy "
+        "editing, screenshots or strong compression weaken it. Per-generator results are on the Model performance page.\n"
         "- It judges faces only. Voice cloning, fully synthetic scenes and edits away from the face are not detected.\n"
         "- Heavy compression, tiny or side-on faces, strong filters and occlusion lower reliability.\n"
         "- Treat a result as a lead for further checking, not as proof. Never use it as the sole basis for an "

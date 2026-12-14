@@ -106,3 +106,31 @@ def summarise_video(
         text = (f"Mixed evidence: average fake probability {mean:.2f} (threshold {threshold:.2f}) "
                 f"with {suspicious:.0%} suspicious frames.")
     return VideoSummary(verdict, text, mean, median, suspicious, n_faces, n_total)
+
+
+@dataclass
+class OverallVerdict:
+    verdict: str
+    explanation: str
+
+
+def combine(face: str | None, ai: str | None) -> OverallVerdict:
+    """Overall verdict from the face-swap check and the AI-generated check.
+
+    Fake if either detector is confident the content is manipulated; Real only when every check
+    that could run says Real; otherwise Uncertain (or no prediction when nothing could be checked).
+    """
+    checks = {"face-swap check": face, "AI-generated check": ai}
+    ran = {k: v for k, v in checks.items() if v in (REAL, FAKE, UNCERTAIN)}
+    if not ran:
+        reason = face if face else (ai or NO_FACE)
+        return OverallVerdict(reason, "Nothing could be analysed.")
+    fakes = [k for k, v in ran.items() if v == FAKE]
+    if fakes:
+        return OverallVerdict(FAKE, f"Flagged by the {' and the '.join(fakes)}.")
+    if all(v == REAL for v in ran.values()):
+        skipped = [k for k, v in checks.items() if k not in ran]
+        note = f" (the {skipped[0]} could not run: {checks[skipped[0]] or 'not available'})" if skipped else ""
+        return OverallVerdict(REAL, f"Passed the {' and the '.join(ran)}{note}.")
+    unsure = [k for k, v in ran.items() if v == UNCERTAIN]
+    return OverallVerdict(UNCERTAIN, f"The {' and the '.join(unsure)} returned an uncertain score.")

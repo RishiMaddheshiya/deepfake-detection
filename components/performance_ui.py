@@ -5,10 +5,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.shared import cached_model_status, load_evaluation
+from components.shared import cached_ai_model_status, cached_model_status, load_evaluation
 from components.styling import ACCENT, PLOTLY_LAYOUT, VERDICT_HEX, pretty_arch, stats_row
 
-CURVE_COLORS = [ACCENT, VERDICT_HEX["Uncertain"], VERDICT_HEX["Fake"]]
+CURVE_COLORS = [ACCENT, VERDICT_HEX["Uncertain"], VERDICT_HEX["Fake"], VERDICT_HEX["Real"], "#C792EA"]
 
 
 def confusion_figure(cm: dict) -> go.Figure:
@@ -25,9 +25,9 @@ def roc_figure(evaluations: dict, level: str) -> go.Figure:
     fig = go.Figure()
     fig.add_scatter(x=[0, 1], y=[0, 1], mode="lines", line=dict(dash="dot", color="rgba(140,154,184,0.5)"),
                     name="Chance", hoverinfo="skip")
-    for color, ev in zip(CURVE_COLORS, evaluations.values()):
-        m = ev[level]
-        if "roc" in m:
+    for color, ev in zip(CURVE_COLORS * 3, evaluations.values()):
+        m = ev.get(level) or ev.get("video") or ev.get("image") or ev.get("frame")
+        if m and "roc" in m:
             fig.add_scatter(x=m["roc"]["fpr"], y=m["roc"]["tpr"], mode="lines", line=dict(color=color, width=2.5),
                             name=f"{ev['description']} (AUC {m['roc_auc']:.3f})")
     fig.update_layout(**PLOTLY_LAYOUT, height=380, legend=dict(orientation="h", y=-0.22, x=0))
@@ -36,8 +36,82 @@ def roc_figure(evaluations: dict, level: str) -> go.Figure:
     return fig
 
 
+def metric_cards(m: dict) -> None:
+    stats_row([("Accuracy", f"{m['accuracy']:.1%}"), ("Precision", f"{m['precision']:.3f}"),
+               ("Recall", f"{m['recall']:.3f}"), ("F1-score", f"{m['f1']:.3f}"),
+               ("ROC-AUC", f"{m['roc_auc']:.3f}" if "roc_auc" in m else "n/a")])
+    stats_row([("False positive rate", f"{m['false_positive_rate']:.1%}"),
+               ("False negative rate", f"{m['false_negative_rate']:.1%}"),
+               ("Balanced accuracy", f"{m['balanced_accuracy']:.1%}"),
+               ("Real / fake samples", f"{m['n_real']} / {m['n_fake']}")])
+
+
+def render_ai() -> None:
+    evaluation = load_evaluation("ai")
+    meta = cached_ai_model_status().get("meta") or {}
+    with st.container(border=True):
+        st.markdown("#### Architecture")
+        model = (evaluation or {}).get("model", {})
+        backbone = model.get("backbone") or meta.get("backbone", "not available")
+        params = model.get("parameters") or meta.get("parameters")
+        thr = model.get("threshold", meta.get("threshold"))
+        stats_row([("Backbone", backbone.split("/")[-1]), ("Parameters", f"{params / 1e6:.0f} M" if params else "n/a"),
+                   ("Input", "224 px, whole image"), ("Threshold", f"{thr:.3f}" if thr is not None else "n/a")],
+                  widths=[1.6, 0.8, 1.1, 0.8])
+        st.markdown(
+            "A frozen CLIP vision transformer (loaded with Hugging Face Transformers) turns the whole image or video "
+            "frame into a feature vector, and a logistic-regression head trained on real and AI-generated images scores "
+            "it. Frozen CLIP features generalise to unseen generators much better than networks trained end to end, "
+            "which matters because new generators appear every month.")
+    if not evaluation:
+        st.warning("No evaluation results are available for the AI-generated detector yet. They appear here after "
+                   "training/ai_train_eval.py has written outputs/evaluation_ai/metrics.json; nothing is estimated.")
+        return
+
+    with st.container(border=True):
+        st.markdown("#### Training data and model selection")
+        src = pd.Series(evaluation["training"]["train_sources"], name="Images").rename_axis("Training source")
+        st.dataframe(src.to_frame(), width="stretch")
+        sel = pd.DataFrame(evaluation["selection"]).T.rename(columns={"C": "Best C", "val_auc": "Validation ROC-AUC"})
+        st.dataframe(sel.rename_axis("Backbone"), width="stretch")
+        st.caption(f"Rule fixed before testing: {evaluation['selection_rule']}. Validation uses generators that never "
+                   "appear in training; test sets were not used for any choice.")
+
+    evals = evaluation["evaluations"]
+    names = {k: v["description"] for k, v in evals.items()}
+    c1, c2 = st.columns([3, 1])
+    choice = c1.selectbox("Evaluation set", list(names), format_func=names.get, key="ai_set")
+    levels = [lv for lv in ("video", "image", "frame") if lv in evals[choice]]
+    level = c2.radio("Level", levels, horizontal=True, key="ai_level")
+    metric_cards(evals[choice][level])
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("#### Confusion matrix")
+        st.plotly_chart(confusion_figure(evals[choice][level]["confusion_matrix"]), width="stretch",
+                        config={"displayModeBar": False})
+    with right:
+        st.markdown("#### ROC curves")
+        st.plotly_chart(roc_figure(evals, "video"), width="stretch", config={"displayModeBar": False})
+        st.caption("Video sets use video-level scores, image sets image-level scores.")
+
+    if evals[choice].get("per_generator"):
+        st.markdown("#### Per generator")
+        pg = pd.DataFrame(evals[choice]["per_generator"]).T.rename(columns={"n": "Fake samples", "recall": "Recall",
+                                                                           "auc": "ROC-AUC vs real"})
+        st.dataframe(pg.rename_axis("Generator"), width="stretch")
+    t = evaluation["training"]
+    st.caption(f"Training accuracy {t['train_acc']:.1%} on {t['train_n']['real']:,} real and {t['train_n']['fake']:,} "
+               f"AI-generated training images, shown for comparison with the test numbers above. "
+               f"Results generated {evaluation['generated_at']}.")
+
+
 def render() -> None:
     st.title("Model performance")
+    detector = st.radio("Detector", ["AI-generated images and videos", "Face swaps (FaceForensics++)"], horizontal=True)
+    if detector.startswith("AI"):
+        render_ai()
+        return
     evaluation = load_evaluation()
     status = cached_model_status()
     meta = status.get("meta") or {}
@@ -80,13 +154,7 @@ def render() -> None:
                      help="Video level averages the frame probabilities of each video.")
     m = evals[choice][level]
 
-    stats_row([("Accuracy", f"{m['accuracy']:.1%}"), ("Precision", f"{m['precision']:.3f}"),
-               ("Recall", f"{m['recall']:.3f}"), ("F1-score", f"{m['f1']:.3f}"),
-               ("ROC-AUC", f"{m['roc_auc']:.3f}" if "roc_auc" in m else "n/a")])
-    stats_row([("False positive rate", f"{m['false_positive_rate']:.1%}"),
-               ("False negative rate", f"{m['false_negative_rate']:.1%}"),
-               ("Balanced accuracy", f"{m['balanced_accuracy']:.1%}"),
-               ("Real / fake samples", f"{m['n_real']} / {m['n_fake']}")])
+    metric_cards(m)
 
     left, right = st.columns(2)
     with left:

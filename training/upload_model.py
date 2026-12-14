@@ -4,6 +4,8 @@ Authenticate first with `hf auth login` (or set HF_TOKEN in the environment); th
 
 Usage:
     python -m training.upload_model --repo your-username/deepfake-effnet-b0-ffpp --weights weights/
+    python -m training.upload_model --kind ai --repo your-username/ai-generated-detector-clip \
+        --weights weights_ai/ --results outputs/evaluation_ai/RESULTS.md
 """
 from __future__ import annotations
 
@@ -37,15 +39,38 @@ manipulation methods and other datasets (see results). Not suitable as sole evid
 """
 
 
+AI_CARD = """---
+license: mit
+library_name: transformers
+tags: [ai-generated-image-detection, synthetic-image-detection, clip]
+---
+# AI-generated image / video-frame detector (frozen {backbone} + logistic regression)
+
+`clip_vision.safetensors` holds the CLIP vision tower (fp16 copy of `{backbone}`, MIT licence);
+`ai_head.json` holds the linear head. P(AI-generated) = sigmoid(w . normalize(pooler_output) + b).
+Decision threshold {threshold}. Preprocessing: resize short side to 224 (bicubic), centre crop, CLIP mean/std,
+as in `core/ai_detector.py` of the project repository.
+
+{results}
+
+Limitations: detection of unseen generators is imperfect and varies a lot by generator (see the per-generator
+tables); heavy editing, screenshots and strong compression reduce accuracy. Not suitable as sole evidence.
+"""
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True, help="e.g. your-username/deepfake-effnet-b0-ffpp")
     ap.add_argument("--weights", default=str(config.WEIGHTS_DIR))
     ap.add_argument("--results", default=str(config.EVAL_DIR / "RESULTS.md"))
     ap.add_argument("--private", action="store_true")
+    ap.add_argument("--kind", choices=["face", "ai"], default="face", help="face-swap model or AI-generated detector")
     args = ap.parse_args()
 
     wdir = Path(args.weights)
+    if args.kind == "ai":
+        upload_ai(args, wdir)
+        return
     meta = json.loads((wdir / config.META_FILENAME).read_text())
     results = Path(args.results).read_text(encoding="utf-8") if Path(args.results).exists() else ""
     results = results.replace("](confusion_matrix.png)", "](https://huggingface.co/{}/resolve/main/confusion_matrix.png)".format(args.repo))
@@ -66,6 +91,22 @@ def main() -> None:
         if path.exists():
             api.upload_file(path_or_fileobj=str(path), path_in_repo=name, repo_id=args.repo)
             print(f"uploaded {name}")
+    print(f"Done: https://huggingface.co/{args.repo}")
+
+
+def upload_ai(args, wdir: Path) -> None:
+    meta = json.loads((wdir / "ai_meta.json").read_text())
+    results_path = Path(args.results)
+    results = results_path.read_text(encoding="utf-8") if results_path.exists() else ""
+    results = results.replace("](roc_curve.png)", f"](https://huggingface.co/{args.repo}/resolve/main/roc_curve.png)")
+    (wdir / "README.md").write_text(AI_CARD.format(backbone=meta["backbone"], threshold=meta["threshold"], results=results),
+                                    encoding="utf-8")
+    api = HfApi()
+    api.create_repo(args.repo, repo_type="model", private=args.private, exist_ok=True)
+    for path in [wdir / f for f in (*config.AI_FILES, "README.md")] + [results_path.parent / f for f in ("roc_curve.png", "metrics.json")]:
+        if path.exists():
+            api.upload_file(path_or_fileobj=str(path), path_in_repo=path.name, repo_id=args.repo)
+            print(f"uploaded {path.name}")
     print(f"Done: https://huggingface.co/{args.repo}")
 
 
