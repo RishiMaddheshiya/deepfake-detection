@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import config
-from components.shared import add_history, ai_detector_error, analyze_image_cached, detectors_or_stop
+from components.shared import add_history, show_ai_unavailable, analyze_image_cached, detectors_or_stop
 from components.styling import PLOTLY_LAYOUT, VERDICT_HEX, evidence_meter, pill, stats_row, verdict_block
 from utils.helpers import format_duration
 from utils.validators import ValidationError
@@ -69,7 +69,7 @@ def render() -> None:
             st.caption("Whole image, CLIP-based detector.")
             if result.ai_p is None:
                 st.markdown(pill("Not available", VERDICT_HEX["No face detected"]), unsafe_allow_html=True)
-                st.caption(f"The AI-generated detector could not be loaded. {ai_detector_error() or ''}")
+                show_ai_unavailable()
             else:
                 st.markdown(pill(result.ai_verdict, VERDICT_HEX[result.ai_verdict]), unsafe_allow_html=True)
                 stats_row([("AI-generated probability", f"{result.ai_p:.1%}"), ("Threshold", f"{result.ai_threshold:.3f}")])

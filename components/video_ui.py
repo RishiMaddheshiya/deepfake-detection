@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 import config
-from components.shared import add_history, ai_detector_error, detectors_or_stop
+from components.shared import add_history, show_ai_unavailable, detectors_or_stop
 from components.styling import PLOTLY_LAYOUT, VERDICT_HEX, evidence_meter, pill, stats_row, verdict_block
 from core.aggregation import face_verdict
 from core.frame_extraction import read_video_info
@@ -128,7 +128,7 @@ def render() -> None:
             st.caption("Every sampled frame, CLIP-based detector.")
             if a is None:
                 st.markdown(pill("Not available", VERDICT_HEX["No face detected"]), unsafe_allow_html=True)
-                st.caption(f"The AI-generated detector could not be loaded. {ai_detector_error() or ''}")
+                show_ai_unavailable()
             else:
                 st.markdown(pill(a.verdict, VERDICT_HEX.get(a.verdict, VERDICT_HEX["No face detected"])), unsafe_allow_html=True)
                 st.caption(a.explanation)

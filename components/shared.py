@@ -17,10 +17,17 @@ HISTORY_LIMIT = 10
 
 
 @st.cache_resource(show_spinner="Loading the AI-generated image detector (first run only)...")
+def _cached_ai_detector():
+    return load_ai_detector()  # a failure raises, and Streamlit does not cache exceptions
+
+
 def get_ai_detector():
-    """Optional second model. Returns (detector or None, error message or None)."""
+    """Optional second model. Returns (detector or None, error message or None).
+
+    Failures are not cached, so a model published after the app started is picked up on the next analysis.
+    """
     try:
-        return load_ai_detector(), None
+        return _cached_ai_detector(), None
     except Exception as exc:  # the face-swap check still works without it
         return None, str(exc)
 
@@ -30,23 +37,34 @@ def get_detectors() -> tuple[ImageDetector, VideoDetector]:
     """Loaded lazily on the first analysis and then shared by every session."""
     classifier = load_classifier()
     face_detector = FaceDetector()
-    ai_detector, _ = get_ai_detector()
-    return (ImageDetector(classifier, face_detector, ai_detector),
-            VideoDetector(classifier, face_detector, ai_detector))
+    return ImageDetector(classifier, face_detector), VideoDetector(classifier, face_detector)
+
+
+def ready_detectors() -> tuple[ImageDetector, VideoDetector]:
+    """Cached detectors with the AI-generated model attached if it is (now) available."""
+    image_det, video_det = get_detectors()
+    ai, _ = get_ai_detector()
+    image_det.ai_detector = video_det.ai_detector = ai
+    return image_det, video_det
 
 
 def detectors_or_stop() -> tuple[ImageDetector, VideoDetector]:
     try:
-        return get_detectors()
+        return ready_detectors()
     except ModelUnavailableError as exc:
         st.error(f"The model isn't available, so no analysis can run. {exc}")
         st.stop()
 
 
-@st.cache_data(max_entries=16, show_spinner=False)
 def analyze_image_cached(name: str, data: bytes, margin: float) -> ImageResult:
-    """Repeat views of the same image with the same settings reuse the stored result."""
-    image_detector, _ = get_detectors()
+    image_detector, _ = ready_detectors()
+    return _analyze_image(name, data, margin, image_detector.ai_detector is not None)
+
+
+@st.cache_data(max_entries=16, show_spinner=False)
+def _analyze_image(name: str, data: bytes, margin: float, with_ai: bool) -> ImageResult:
+    """Repeat views of the same image with the same settings (and model set) reuse the stored result."""
+    image_detector, _ = ready_detectors()
     return image_detector.analyze(load_image(name, data), margin=margin)
 
 
@@ -71,6 +89,19 @@ def load_evaluation(kind: str = "face") -> dict | None:
 
 def ai_detector_error() -> str | None:
     return get_ai_detector()[1]
+
+
+def show_ai_unavailable() -> None:
+    """Short explanation for users, technical details folded away."""
+    err = ai_detector_error() or ""
+    if "Repository Not Found" in err or "404" in err or "401" in err:
+        st.caption("This check is not active yet: the AI-generated detector has not been published. "
+                   "Only the face-swap check ran.")
+    else:
+        st.caption("The AI-generated detector could not be loaded, so only the face-swap check ran.")
+    if err:
+        with st.expander("Details"):
+            st.code(err[:800], language=None)
 
 
 def add_history(kind: str, name: str, verdict: str, seconds: float,
