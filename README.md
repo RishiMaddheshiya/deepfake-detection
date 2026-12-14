@@ -21,7 +21,8 @@ An end-to-end deepfake detector with a Streamlit interface. It finds every face 
 - **Video analysis:** configurable frame sampling, per-frame scores, a confidence timeline, a gallery of suspicious frames with timestamps, and a video verdict that needs both a high average and a minimum share of suspicious frames (one odd frame can't flip it).
 - **Honest failure modes:** "No face detected", "Insufficient evidence" and "Uncertain" outcomes, with input validation and clear error messages.
 - **Model performance page:** confusion matrix, ROC curves, per-method results and training history, read directly from the evaluation output (nothing hard-coded).
-- **CPU-friendly:** EfficientNet-B0 (4.0 M parameters, 16 MB) with YuNet face detection runs a 24-frame video analysis in a few seconds on 2 vCPUs.
+- **CPU-friendly:** EfficientNet-B0 (4.0 M parameters, 16 MB) with YuNet face detection analyses an image in about 0.1 s and a 24-frame video in about 1.5 s on 2 vCPUs.
+- **Measured accuracy:** video-level ROC-AUC 0.988 and balanced accuracy 94.7% on the FaceForensics++ c23 test split, with honest reporting of weaker results on unseen methods and datasets (see [Results](#results)).
 
 ## How it works
 
@@ -66,20 +67,46 @@ Access to FaceForensics++ requires accepting its terms via the [request form](ht
 
 ## Results
 
-> Results are produced by `training/evaluate.py` on held-out data and written to [`outputs/evaluation/RESULTS.md`](outputs/evaluation/RESULTS.md) and `metrics.json`. Copy the table here after training. No numbers in this README are estimated.
+All numbers below come from held-out data via `training/evaluate.py` (full output: [`outputs/evaluation/RESULTS.md`](outputs/evaluation/RESULTS.md), [`metrics.json`](outputs/evaluation/metrics.json)). The decision threshold (**0.652**) was chosen on the validation split; test data played no part in training, checkpoint selection or threshold choice.
 
-<!-- Paste the tables from outputs/evaluation/RESULTS.md here -->
+### FaceForensics++ c23 test split (4 manipulation methods seen in training)
 
-**Training vs. test accuracy.** Training accuracy is measured on augmented training frames and is reported only to show fitting behaviour. All headline metrics come from the test split, which played no part in training, checkpoint selection or threshold choice.
+| Level | Real / Fake | Accuracy | Balanced acc. | Precision | Recall | F1 | ROC-AUC | FPR | FNR |
+|---|---|---|---|---|---|---|---|---|---|
+| Video | 140 / 560 | 0.929 | 0.947 | 0.994 | 0.916 | 0.954 | **0.988** | 0.021 | 0.084 |
+| Frame | 4,480 / 4,480 | 0.929 | 0.929 | 0.950 | 0.906 | 0.927 | 0.978 | 0.048 | 0.094 |
+
+Video-level confusion matrix: 137 real correct, 3 real flagged as fake, 47 fakes missed, 513 fakes caught. Accuracy on the video set is weighted by its 1:4 real/fake ratio, so balanced accuracy is the fairer single number.
+
+| Method (test) | Frame AUC | Video AUC | Video recall |
+|---|---|---|---|
+| Deepfakes | 0.987 | 0.995 | 0.943 |
+| Face2Face | 0.985 | 0.995 | 0.957 |
+| FaceSwap | 0.987 | 0.992 | 0.971 |
+| NeuralTextures | 0.953 | 0.969 | 0.793 |
+
+### Generalisation to unseen manipulations and datasets
+
+| Evaluation set | Level | Real / Fake | Accuracy | Recall (fake) | ROC-AUC | FPR |
+|---|---|---|---|---|---|---|
+| FaceShifter (method not used in training) | video | 140 / 140 | 0.507 | 0.036 | 0.697 | 0.021 |
+| DeepFakeDetection (different dataset) | video | 300 / 300 | 0.770 | 0.640 | 0.857 | 0.100 |
+
+**What this means.** The model is strong on the manipulation types it was trained on, but it does **not** generalise to FaceShifter: it ranks FaceShifter videos somewhat above real ones (AUC 0.70), but at the calibrated threshold it catches only 4%. On Google's DeepFakeDetection data it keeps useful but much weaker performance (AUC 0.86). This gap is the usual weakness of frame-level detectors trained on one dataset.
+
+### Training vs. test
+
+Training stopped early after 9 epochs; the checkpoint from epoch 6 was kept. At that epoch the training accuracy was 0.944 (on augmented frames), validation frame accuracy 0.942 and validation video AUC 0.989, close to the test figures, so there is no sign of overfitting to the FF++ training identities.
+
+| Confusion matrices (FF++ test) | ROC curves (video level) |
+|---|---|
+| ![Confusion matrices](outputs/evaluation/confusion_matrix.png) | ![ROC curves](outputs/evaluation/roc_curve.png) |
 
 ## Screenshots
 
-<!-- Add after deploying with the trained model:
 ![Dashboard](docs/screenshots/dashboard.png)
-![Image analyzer](docs/screenshots/image.png)
-![Video analyzer](docs/screenshots/video.png)
+
 ![Model performance](docs/screenshots/performance.png)
--->
 
 ## Project structure
 
@@ -164,6 +191,7 @@ The model is loaded lazily on the first analysis and cached with `st.cache_resou
 - Trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows), and fully synthetic (GAN/diffusion) faces are out of scope.
 - Only faces are analysed. Audio, body and background manipulations are not.
 - Small (< 40 px), profile, occluded or heavily filtered faces reduce reliability.
+- Sensitive to compression it never saw in training. In our checks, a real face that scored 0.004 as a still photo scored 0.65 on average after re-encoding with the old MPEG-4 Part 2 (`mp4v`) codec, while the same clip encoded with H.264 scored 0.11 (Real). Old scanned photos can land in the Uncertain band for the same reason.
 - A probability is not proof. Use results as one signal among others, never as the sole basis for a decision about a person.
 
 ## Future improvements

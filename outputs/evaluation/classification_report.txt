@@ -1,0 +1,10 @@
+FF++ c23 test split, frame level, threshold 0.6519
+
+              precision    recall  f1-score   support
+
+        Real     0.9100    0.9525    0.9307      4480
+        Fake     0.9501    0.9058    0.9274      4480
+
+    accuracy                         0.9291      8960
+   macro avg     0.9301    0.9291    0.9291      8960
+weighted avg     0.9301    0.9291    0.9291      8960

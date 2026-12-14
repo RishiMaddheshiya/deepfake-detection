@@ -128,8 +128,8 @@ def stat(label: str, value: str) -> str:
     return f'<div class="df-stat"><div class="v">{esc(value)}</div><div class="l">{esc(label)}</div></div>'
 
 
-def stats_row(items: list[tuple[str, str]]) -> None:
-    cols = st.columns(len(items))
+def stats_row(items: list[tuple[str, str]], widths: list[float] | None = None) -> None:
+    cols = st.columns(widths or len(items))
     for col, (label, value) in zip(cols, items):
         col.markdown(stat(label, value), unsafe_allow_html=True)
 

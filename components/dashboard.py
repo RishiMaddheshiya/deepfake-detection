@@ -22,7 +22,7 @@ def _model_card(status: dict) -> None:
             params = meta.get("parameters")
             stats_row([("Architecture", pretty_arch(meta["arch"])),
                        ("Parameters", f"{params / 1e6:.1f} M" if params else "n/a"),
-                       ("Decision threshold", f"{meta['threshold']:.3f}")])
+                       ("Decision threshold", f"{meta['threshold']:.3f}")], widths=[1.6, 1, 1.2])
             st.caption(f"Source: {status['source']}. Threshold: {meta.get('threshold_source', 'not recorded')}.")
         else:
             st.caption(f"Source: {status['source']}")
@@ -36,9 +36,11 @@ def _results_card(evaluation: dict | None) -> None:
                         "Run training/evaluate.py to produce outputs/evaluation/metrics.json.</p>", unsafe_allow_html=True)
             return
         video = evaluation["evaluations"]["ffpp_test"]["video"]
-        stats_row([("Video accuracy", f"{video['accuracy']:.1%}"), ("Video ROC-AUC", f"{video.get('roc_auc', 0):.3f}"),
-                   ("Test videos", f"{video['n']}")])
-        st.caption("FaceForensics++ c23 test split; the model never saw these identities during training.")
+        stats_row([("Balanced accuracy", f"{video['balanced_accuracy']:.1%}"),
+                   ("ROC-AUC", f"{video.get('roc_auc', 0):.3f}"),
+                   (f"Test videos ({video['n_real']} real, {video['n_fake']} fake)", f"{video['n']}")], widths=[1, 0.9, 1.3])
+        st.caption("Video level on the FaceForensics++ c23 test split, which the model never saw during training. "
+                   "Accuracy drops on unseen methods and other datasets: see Model performance.")
         if st.button("See all metrics", key="dash_perf"):
             go_to("performance")
 
@@ -79,4 +81,5 @@ def render() -> None:
     else:
         df = pd.DataFrame(history)
         st.dataframe(df.style.map(lambda v: f"color: {VERDICT_HEX.get(v, ACCENT)}", subset=["Verdict"]),
-                     hide_index=True, width="stretch")
+                     hide_index=True, width="stretch",
+                     column_config={"Fake probability": st.column_config.NumberColumn(format="%.3f")})
