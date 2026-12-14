@@ -19,3 +19,6 @@ faces/
 *.zip
 training/splits/
 outputs/evaluation/predictions.csv
+
+# Notebook copies containing the private FF++ download link
+*_private.ipynb
