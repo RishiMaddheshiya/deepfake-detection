@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.streamlit/secrets.toml
+.env
+
+# Model weights live in a Hugging Face model repo, never in git
+weights/
+*.safetensors
+*.pth
+*.pt
+*.ckpt
+
+# Datasets, face crops and large media
+data/
+faces/
+*.zip
+training/splits/
+outputs/evaluation/predictions.csv

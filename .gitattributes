@@ -1,0 +1,8 @@
+# Large binaries go through Git LFS. Model weights normally live on the Hugging Face Hub, not here.
+*.safetensors filter=lfs diff=lfs merge=lfs -text
+*.pth filter=lfs diff=lfs merge=lfs -text
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+# Small binaries (face detector, screenshots) are stored directly
+*.onnx binary
+*.png binary
+*.jpg binary

@@ -1,0 +1,13 @@
+# App / inference runtime (also used by the Hugging Face Space).
+# The Dockerfile installs CPU-only torch/torchvision first; locally, pip pulls the default build.
+streamlit==1.68.0
+torch==2.15.0
+torchvision==0.29.2
+timm==1.0.32
+safetensors==0.8.0
+huggingface_hub==2.7.0
+opencv-python-headless==4.14.0.94
+numpy==2.5.5
+pillow==13.0.0
+pandas==3.1.2
+plotly==7.2.0

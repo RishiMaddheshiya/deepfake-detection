@@ -1,0 +1,4 @@
+# Training and evaluation extras (Kaggle / Colab / local GPU)
+-r requirements.txt
+scikit-learn==1.10.0
+matplotlib==3.11.2

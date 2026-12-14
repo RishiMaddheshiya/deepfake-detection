@@ -1,0 +1,18 @@
+[theme]
+base = "dark"
+primaryColor = "#8FA8FF"
+backgroundColor = "#0B1426"
+secondaryBackgroundColor = "#121E36"
+textColor = "#E6ECF8"
+
+[server]
+maxUploadSize = 100
+# Hugging Face Spaces serves the app inside an iframe; uploads fail with 403 unless these are off.
+enableXsrfProtection = false
+enableCORS = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
