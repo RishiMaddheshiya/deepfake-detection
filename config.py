@@ -20,7 +20,7 @@ FACE_DETECTOR_PATH = ASSETS_DIR / "face_detection_yunet_2023mar.onnx"
 # ---------------------------------------------------------------- model weights
 # Weights live in a Hugging Face *model* repo, not in the source tree.
 # Local files in WEIGHTS_DIR take priority (useful for development).
-MODEL_REPO_ID = _env("MODEL_REPO_ID", "")          # e.g. "your-username/deepfake-effnet-b0-ffpp"
+MODEL_REPO_ID = _env("MODEL_REPO_ID", "metallurgical/deepfake-effnet-b0-ffpp")
 MODEL_REVISION = _env("MODEL_REVISION", "main")
 WEIGHTS_FILENAME = "model.safetensors"
 META_FILENAME = "model_meta.json"
@@ -50,7 +50,7 @@ UNCERTAINTY_MARGIN = float(_env("DF_UNCERTAINTY_MARGIN", "0.10"))
 MIN_SUSPICIOUS_FRACTION = float(_env("DF_MIN_SUSPICIOUS_FRACTION", "0.30"))
 MIN_FRAMES_WITH_FACES = 3
 
-# ---------------------------------------------------------------- input limits (Spaces free tier: 2 vCPU / 16 GB)
+# ---------------------------------------------------------------- input limits (sized for free CPU hosting)
 ALLOWED_IMAGE_EXT = ("jpg", "jpeg", "png", "webp")
 ALLOWED_VIDEO_EXT = ("mp4", "avi", "mov")
 MAX_IMAGE_MB = 15
@@ -63,5 +63,5 @@ MAX_SAMPLED_FRAMES = 96
 BATCH_SIZE = int(_env("DF_BATCH_SIZE", "16"))
 
 # ---------------------------------------------------------------- links shown in the UI
-GITHUB_URL = _env("GITHUB_URL", "")
-SPACE_URL = _env("SPACE_URL", "")
+GITHUB_URL = _env("GITHUB_URL", "https://github.com/RishiMaddheshiya/deepfake-detection")
+APP_URL = _env("APP_URL", "")  # public URL of the deployed app

@@ -1,19 +1,8 @@
----
-title: Deepfake Forensics
-emoji: 🔍
-colorFrom: indigo
-colorTo: blue
-sdk: docker
-app_port: 8501
-pinned: false
-short_description: Face-level deepfake detection for images and short videos
----
-
 # Deepfake Detection: Image & Video Analyzer
 
 An end-to-end deepfake detector with a Streamlit interface. It finds every face in an uploaded image or short video, crops it, scores it with a classifier fine-tuned on **FaceForensics++**, and explains the result per face and per frame. Probabilities close to the decision threshold are reported as **Uncertain** instead of being forced into Real or Fake.
 
-**Live demo:** `<add your Space URL>` | **Model weights:** `<add your Hugging Face model repo URL>`
+**Live demo:** `<add your Streamlit app URL>` | **Model weights:** [metallurgical/deepfake-effnet-b0-ffpp](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp) on Hugging Face
 
 ## Features
 
@@ -53,7 +42,7 @@ The same detector, crop geometry and normalisation are used to build the trainin
 | Augmentation | random resized crop, horizontal flip, colour jitter, Gaussian blur, JPEG re-compression (q 30-95), down-scaling, grayscale |
 | Threshold | chosen on the validation split with Youden's J, stored in `model_meta.json` |
 
-EfficientNet-B0 was picked over XceptionNet (22.9 M params), larger EfficientNets and ViT-B/16 (86 M) because it is a strong FaceForensics++ baseline that fits the free Spaces CPU budget with fast inference.
+EfficientNet-B0 was picked over XceptionNet (22.9 M params), larger EfficientNets and ViT-B/16 (86 M) because it is a strong FaceForensics++ baseline that fits free CPU hosting with fast inference.
 
 ### Dataset
 
@@ -135,7 +124,7 @@ notebooks/kaggle_train.ipynb  full training run on a free Kaggle GPU
 utils/                     upload validation and helpers
 assets/                    YuNet face detector (MIT licence, 230 KB)
 outputs/evaluation/        metrics.json, RESULTS.md, plots
-Dockerfile                 Hugging Face Spaces (Docker SDK) image
+Dockerfile                 optional container image (any Docker host, or a paid Hugging Face Docker Space)
 ```
 
 ## Installation (local)
@@ -151,7 +140,7 @@ pip install -r requirements.txt
 
 Point the app at the trained weights, either:
 - put `model.safetensors` and `model_meta.json` in a `weights/` folder, or
-- set `MODEL_REPO_ID=<your-hf-username>/deepfake-effnet-b0-ffpp` to download them from the Hugging Face Hub.
+- do nothing: by default the app downloads them from [`metallurgical/deepfake-effnet-b0-ffpp`](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp) on first use (override with the `MODEL_REPO_ID` environment variable).
 
 ```bash
 streamlit run app.py
@@ -171,20 +160,19 @@ python -m training.upload_model --repo <your-hf-username>/deepfake-effnet-b0-ffp
 
 `evaluate.py` reports accuracy, balanced accuracy, precision, recall, F1, ROC-AUC, the confusion matrix, false positive rate and false negative rate. It does this at frame and video level for each evaluation set, plus per manipulation method, and also writes `classification_report.txt`, `confusion_matrix.png`, `roc_curve.png` and per-frame `predictions.csv`.
 
-## Deployment (Hugging Face Spaces)
+## Deployment (Streamlit Community Cloud)
 
-1. Create a **model** repo and upload the weights: `python -m training.upload_model --repo <your-hf-username>/deepfake-effnet-b0-ffpp` (after `hf auth login`).
-2. Create a new **Space** with SDK **Docker** (blank template), CPU basic.
-3. In the Space's *Settings → Variables and secrets*, add the variables `MODEL_REPO_ID=<your-hf-username>/deepfake-effnet-b0-ffpp`, `GITHUB_URL` and `SPACE_URL`. Add a secret `HF_TOKEN` only if the model repo is private.
-4. Push this repository to the Space (binary files use Git LFS):
-   ```bash
-   git lfs install
-   git remote add space https://huggingface.co/spaces/<your-hf-username>/deepfake-forensics
-   git push space main
-   ```
-5. Open the Space URL and verify that an image and a short video analyse correctly.
+The app runs on the free Streamlit Community Cloud straight from this GitHub repository; the model weights stay in the Hugging Face model repository and are downloaded on first use.
 
-The model is loaded lazily on the first analysis and cached with `st.cache_resource`; repeated image analyses are cached with `st.cache_data`. Uploaded videos are written to temporary files that are always deleted, frames are sampled (8–96) rather than fully decoded into memory, and only downscaled thumbnails are kept.
+1. Upload the weights once: `python -m training.upload_model --repo <hf-username>/deepfake-effnet-b0-ffpp` (after `hf auth login`).
+2. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub and choose **Create app → Deploy a public app from GitHub**.
+3. Repository `RishiMaddheshiya/deepfake-detection`, branch `main`, main file `app.py`.
+4. Under **Advanced settings**, pick **Python 3.12**. No secrets are needed for a public model repo. To use a different model, add `MODEL_REPO_ID = "<repo>"` in Secrets (top-level secrets are exposed as environment variables), and `HF_TOKEN` only if that repo is private.
+5. Deploy, then open the app URL and check that an image and a short video analyse correctly.
+
+`requirements.txt` pulls CPU-only PyTorch, which keeps the install small. The model is loaded lazily on the first analysis and cached with `st.cache_resource`; repeated image analyses are cached with `st.cache_data`. Uploaded videos go to temporary files that are always deleted, frames are sampled (8–96) instead of decoding the whole clip, and only downscaled thumbnails are kept in memory.
+
+**Hugging Face Spaces.** Hugging Face no longer offers a built-in Streamlit SDK, and Docker Spaces need a paid plan. With one, the included `Dockerfile` can be used: create a Docker Space, add `sdk: docker` and `app_port: 8501` to its README header, and push the repository.
 
 ## Limitations
 

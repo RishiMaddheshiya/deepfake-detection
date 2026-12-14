@@ -36,7 +36,7 @@ def render() -> None:
 
     st.markdown("#### Technology")
     st.markdown("Python, PyTorch, timm, OpenCV, NumPy, scikit-learn, pandas, Streamlit and Plotly, running on CPU on "
-                "Hugging Face Spaces (Docker) with weights stored in a Hugging Face model repository.")
+                "Streamlit Community Cloud, with weights stored in a Hugging Face model repository.")
 
     st.markdown("#### Limitations")
     st.markdown(
@@ -50,7 +50,9 @@ def render() -> None:
     links = []
     if config.GITHUB_URL:
         links.append(f"[Source code on GitHub]({config.GITHUB_URL})")
-    if config.SPACE_URL:
-        links.append(f"[Live app on Hugging Face Spaces]({config.SPACE_URL})")
+    if config.APP_URL:
+        links.append(f"[Live app]({config.APP_URL})")
+    if config.MODEL_REPO_ID:
+        links.append(f"[Model weights on Hugging Face](https://huggingface.co/{config.MODEL_REPO_ID})")
     if links:
         st.markdown("#### Links\n" + "\n".join(f"- {link}" for link in links))
