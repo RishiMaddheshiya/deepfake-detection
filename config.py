@@ -64,4 +64,4 @@ BATCH_SIZE = int(_env("DF_BATCH_SIZE", "16"))
 
 # ---------------------------------------------------------------- links shown in the UI
 GITHUB_URL = _env("GITHUB_URL", "https://github.com/RishiMaddheshiya/deepfake-detection")
-APP_URL = _env("APP_URL", "")  # public URL of the deployed app
+APP_URL = _env("APP_URL", "https://deepfake-detection-byrishi.streamlit.app")

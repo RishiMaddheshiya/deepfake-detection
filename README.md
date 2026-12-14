@@ -2,7 +2,7 @@
 
 An end-to-end deepfake detector with a Streamlit interface. It finds every face in an uploaded image or short video, crops it, scores it with a classifier fine-tuned on **FaceForensics++**, and explains the result per face and per frame. Probabilities close to the decision threshold are reported as **Uncertain** instead of being forced into Real or Fake.
 
-**Live demo:** `<add your Streamlit app URL>` | **Model weights:** [metallurgical/deepfake-effnet-b0-ffpp](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp) on Hugging Face
+**Live demo:** [deepfake-detection-byrishi.streamlit.app](https://deepfake-detection-byrishi.streamlit.app) | **Model weights:** [metallurgical/deepfake-effnet-b0-ffpp](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp) on Hugging Face
 
 ## Features
 
