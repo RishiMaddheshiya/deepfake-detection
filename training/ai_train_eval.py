@@ -127,6 +127,21 @@ def auc(y, p) -> float:
     return float(roc_auc_score(y, p)) if len(np.unique(y)) == 2 else float("nan")
 
 
+REAL_VIDEO_TRAIN = {"ffpp_real_train", "dfd_real_train", "msrvtt_train"}
+FAKE_VIDEO_TRAIN = {"tip_train"}
+
+
+def check_balance(features: Path) -> None:
+    """Refuse to train if only one class of video frames is present: that teaches 'video = real' (version 1)
+    or 'video = AI' instead of real vs. generated."""
+    have = {n for n in TRAIN_SETS if (features / f"{n}.npz").exists()}
+    real_v, fake_v = have & REAL_VIDEO_TRAIN, have & FAKE_VIDEO_TRAIN
+    if bool(real_v) != bool(fake_v):
+        sys.exit(f"Unbalanced video training data: real video sources {sorted(real_v) or 'none'}, "
+                 f"AI video sources {sorted(fake_v) or 'none'}. Fix the missing sources before training.")
+    print(f"Training sources: {sorted(have)}", flush=True)
+
+
 def fit_backbone(features: Path, backbone: str) -> dict | None:
     X, y, sources = gather(features, TRAIN_SETS, backbone)
     Xi, yi, _ = gather(features, VAL_IMAGE, backbone)
@@ -260,6 +275,7 @@ def main() -> None:
     wdir.mkdir(parents=True, exist_ok=True)
     eout.mkdir(parents=True, exist_ok=True)
     backbones = json.loads((features / "backbones.json").read_text())
+    check_balance(features)
 
     fits = {}
     for b in backbones:
@@ -294,7 +310,7 @@ def main() -> None:
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "model": {"backbone": backbones[chosen], "backbone_key": chosen, "parameters": params,
                   "threshold": round(fit["threshold"], 4),
-                  "threshold_source": "Youden's J on unseen-generator validation (Community Forensics)"},
+                  "threshold_source": "Youden's J on validation: unseen image and video generators, held-out real photos and videos"},
         "selection": {b: {"C": f["C"], "layers": f["layer_config"], "val_auc": round(f["val_auc"], 4),
                           **{k: round(f[k], 4) for k in ("image_val_auc", "video_val_auc") if k in f}}
                       for b, f in fits.items()},

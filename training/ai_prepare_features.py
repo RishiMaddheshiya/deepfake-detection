@@ -233,21 +233,25 @@ def tip_i2v(role: str, videos_per_gen: int, frames: int) -> Iterator[tuple[Image
 
 
 def msrvtt(role: str, n_videos: int, frames: int) -> Iterator[tuple[Image.Image, dict]]:
-    """Real YouTube clips from MSR-VTT (webdataset tar on the Hub); clip-level 4:1 train/val split."""
-    from datasets import load_dataset
-    ds = load_dataset("zhanjun/MSR-VTT", split="train", streaming=True)
+    """Real YouTube clips from MSR-VTT. The webdataset tar is read directly (the `datasets` loader would try
+    to decode the videos and needs a video backend); clip-level 4:1 train/val split."""
+    import tarfile
+    from huggingface_hub import hf_hub_download
+    path = hf_hub_download("zhanjun/MSR-VTT", "MSR-VTT.tar", repo_type="dataset")
     n = 0
-    for row in ds:
-        key = str(row.get("__key__", ""))
-        if (stable_hash(key) % 5 == 0) != (role == "val"):
-            continue
-        data = row.get("mp4")
-        if not data:
-            continue
-        n += 1
-        yield from video_bytes_frames(data, {"label": 0, "generator": "msrvtt_real", "video": key}, frames)
-        if n >= n_videos:
-            break
+    with tarfile.open(path) as tar:
+        for member in tar:
+            if n >= n_videos:
+                break
+            if not member.isfile() or not member.name.lower().endswith(".mp4"):
+                continue
+            key = member.name.rsplit(".", 1)[0]
+            if (stable_hash(key) % 5 == 0) != (role == "val"):
+                continue
+            n += 1
+            yield from video_bytes_frames(tar.extractfile(member).read(),
+                                          {"label": 0, "generator": "msrvtt_real", "video": key}, frames)
+    print(f"  MSR-VTT {role}: {n} videos", flush=True)
 
 
 def coco(role: str, n: int, seed: int) -> Iterator[tuple[Image.Image, dict]]:
@@ -395,6 +399,9 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if not args.no_video_data and not args.ff_root:
+        print("WARNING: --ff-root not given: no FF++ / DFD real video frames. Training would then see AI video "
+              "frames but few real ones and learn 'video = AI'.", flush=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = load_backbones(args.backbones, device)
     print(f"device={device}, backbones={list(models)}", flush=True)
