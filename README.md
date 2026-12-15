@@ -73,7 +73,24 @@ Face-swap detectors do not see fully generated images: nothing was swapped, so t
 
 Frozen CLIP features are used because they generalise to unseen generators far better than detectors trained end to end (Ojha et al., CVPR 2023; Cozzolino et al., CVPRW 2024). Training runs in `notebooks/kaggle_ai_detector.ipynb`; results are written to `outputs/evaluation_ai/` and shown on the Model performance page.
 
-**Results:** pending the Kaggle training run. They will be added here from `outputs/evaluation_ai/RESULTS.md`, and no number is filled in beforehand.
+### Results (first version, ViT-B/16)
+
+From [`outputs/evaluation_ai/RESULTS.md`](outputs/evaluation_ai/RESULTS.md). Threshold 0.469, chosen on unseen Community Forensics generators. Training accuracy was 0.895.
+
+| Evaluation set | Level | Real / Fake | Accuracy | Balanced acc. | Recall | ROC-AUC | FPR |
+|---|---|---|---|---|---|---|---|
+| OpenFake: held-out image generators | image | 2,999 / 3,000 | 0.658 | 0.658 | 0.890 | 0.809 | **0.575** |
+| DF26: 2026 video generators | video | 271 / 2,420 | 0.359 | 0.588 | **0.302** | 0.685 | 0.126 |
+| OpenFake validation: seen generators | image | 1,498 / 1,500 | 0.828 | 0.828 | 0.911 | 0.921 | 0.256 |
+| FF++ real test videos | video | 140 / 0 | 1.000 | n/a | n/a | n/a | 0.000 |
+
+**What this means.** This version is not good enough to rely on:
+
+- **Images.** It catches most fakes from held-out generators (recall 0.89; e.g. Nano Banana Pro 0.96, GPT-image-1.5 0.97, Sora 2 0.94, but Recraft v3 only 0.56). However, it flags **57% of real photos** from sources unlike its training reals (DOCCI, ImageNet).
+- **Videos.** It misses most 2026 AI videos (recall 0.30). Open-source generators (HunyuanVideo, LTX, Wan 2.2) are close to chance (AUC 0.52–0.77). Veo 3.1, Kling 3.0 and Wan 2.6 reach AUC 0.81–0.85, and Grok Imagine 0.95.
+- **Likely cause (shortcut learning).** The only video frames in training were real (FF++), so "looks like a video frame" became evidence for *real*. Likewise, the real photos came from a narrower set of sources than the test reals.
+
+The same features with ViT-L/14 scored higher on OpenFake (AUC 0.868) but not on DF26 (0.650). It narrowly missed the pre-set selection margin on validation (+0.0198 vs +0.02 required).
 
 ## Results (face-swap model)
 
