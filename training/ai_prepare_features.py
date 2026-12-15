@@ -203,6 +203,7 @@ def video_bytes_frames(data: bytes, meta: dict, frames: int, start_frac: float =
             print(f"[skip] {meta.get('video')}: {exc}", flush=True)
 
 
+MSRVTT_REPO, MSRVTT_FILE = "friedrichor/MSR-VTT", "MSRVTT_Videos.zip"
 TIP_FILES = {"cogvideox-5b": "cog", "svd": "svd", "open-sora": "opensora", "pika": "pika", "i2vgen-xl": "i2vgenxl"}
 TIP_ROLES = {"train": ["cogvideox-5b", "svd", "open-sora"], "val": ["pika", "i2vgen-xl"]}
 
@@ -233,24 +234,24 @@ def tip_i2v(role: str, videos_per_gen: int, frames: int) -> Iterator[tuple[Image
 
 
 def msrvtt(role: str, n_videos: int, frames: int) -> Iterator[tuple[Image.Image, dict]]:
-    """Real YouTube clips from MSR-VTT. The webdataset tar is read directly (the `datasets` loader would try
-    to decode the videos and needs a video backend); clip-level 4:1 train/val split."""
-    import tarfile
+    """Real YouTube clips from MSR-VTT (friedrichor/MSR-VTT, MSRVTT_Videos.zip, 2.2 GB). The zip is read
+    directly (the `datasets` loader would try to decode the videos and needs a video backend);
+    clip-level 4:1 train/val split."""
+    import zipfile
     from huggingface_hub import hf_hub_download
-    path = hf_hub_download("zhanjun/MSR-VTT", "MSR-VTT.tar", repo_type="dataset")
+    path = hf_hub_download(MSRVTT_REPO, MSRVTT_FILE, repo_type="dataset")
     n = 0
-    with tarfile.open(path) as tar:
-        for member in tar:
+    with zipfile.ZipFile(path) as zf:
+        for name in sorted(zf.namelist()):
             if n >= n_videos:
                 break
-            if not member.isfile() or not member.name.lower().endswith(".mp4"):
+            if name.endswith("/") or not name.lower().endswith(".mp4") or "/__MACOSX/" in f"/{name}":
                 continue
-            key = member.name.rsplit(".", 1)[0]
+            key = Path(name).stem
             if (stable_hash(key) % 5 == 0) != (role == "val"):
                 continue
             n += 1
-            yield from video_bytes_frames(tar.extractfile(member).read(),
-                                          {"label": 0, "generator": "msrvtt_real", "video": key}, frames)
+            yield from video_bytes_frames(zf.read(name), {"label": 0, "generator": "msrvtt_real", "video": key}, frames)
     print(f"  MSR-VTT {role}: {n} videos", flush=True)
 
 
