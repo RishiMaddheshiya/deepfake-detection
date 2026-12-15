@@ -65,15 +65,18 @@ Face-swap detectors do not see fully generated images: nothing was swapped, so t
 
 | | |
 |---|---|
-| Backbone | CLIP ViT-B/16 or ViT-L/14 (Hugging Face Transformers), **frozen**; ViT-B/16 is kept unless ViT-L/14 is at least 0.02 ROC-AUC better on validation (4x faster on CPU) |
-| Head | logistic regression on L2-normalised pooled features |
-| Training data | OpenFake (modern proprietary and open generators), Community Forensics-Small (thousands of mostly diffusion generators), real FF++ video frames; every training image is re-encoded as JPEG so file format cannot leak the label |
-| Validation | Community Forensics generators held out from training: selects C, backbone and threshold |
+| Backbone | CLIP ViT-B/16 or ViT-L/14 (Hugging Face Transformers), **frozen**; ViT-B/16 is kept unless ViT-L/14 is at least 0.02 better on validation (4x faster on CPU) |
+| Features | v1: pooled output. v2: CLS tokens of intermediate blocks + pooled output (RINE, Koutlis & Papadopoulos, ECCV 2024), layer set chosen on validation |
+| Head | class-balanced, L2-regularised logistic regression |
+| Training data | v1: OpenFake, Community Forensics-Small, real FF++ video frames. v2 adds **AI video frames** (TIP-I2V: CogVideoX-5B, SVD, Open-Sora), real video frames (Google DFD actors, MSR-VTT) and real COCO photos. Every training image is re-encoded as JPEG so file format cannot leak the label |
+| Validation | v1: held-out Community Forensics generators. v2: also held-out video generators (TIP-I2V Pika, I2VGen-XL) and held-out real photos/videos; selects backbone, layers, C and threshold |
 | Test (used once) | OpenFake held-out generators (e.g. Nano Banana Pro, GPT-image, Midjourney 7, Ideogram), DF26 2026 video generators (Veo 3.1, Kling 3.0, Grok Imagine, Wan, Hunyuan, LTX), StyleGAN faces (140k Real and Fake Faces), real FF++ test videos (false-alarm rate) |
 
 Frozen CLIP features are used because they generalise to unseen generators far better than detectors trained end to end (Ojha et al., CVPR 2023; Cozzolino et al., CVPRW 2024). Training runs in `notebooks/kaggle_ai_detector.ipynb`; results are written to `outputs/evaluation_ai/` and shown on the Model performance page.
 
 ### Results (first version, ViT-B/16)
+
+_Version 2 (with AI video training data and intermediate-layer features) is being trained; this section will be updated with its results._
 
 From [`outputs/evaluation_ai/RESULTS.md`](outputs/evaluation_ai/RESULTS.md). Threshold 0.469, chosen on unseen Community Forensics generators. Training accuracy was 0.895.
 

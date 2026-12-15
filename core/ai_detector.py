@@ -45,6 +45,24 @@ def clip_features(model: CLIPVisionModel, batch: torch.Tensor) -> torch.Tensor:
     return torch.nn.functional.normalize(pooled, dim=-1).cpu()
 
 
+@torch.inference_mode()
+def clip_layer_features(model: CLIPVisionModel, batch: torch.Tensor) -> torch.Tensor:
+    """CLS token of every transformer block plus the pooled output, each L2-normalised.
+
+    Shape (batch, num_layers + 1, hidden): index i < num_layers is block i+1, the last index
+    is the pooled (post-layernorm) output used by the first model version. Intermediate blocks
+    carry lower-level detail that helps synthetic-image detection (Koutlis & Papadopoulos, ECCV 2024).
+    """
+    out = model(pixel_values=batch, output_hidden_states=True)
+    cls = torch.stack([h[:, 0] for h in out.hidden_states[1:]] + [out.pooler_output], dim=1).float()
+    return torch.nn.functional.normalize(cls, dim=-1).cpu()
+
+
+def select_layers(layer_feats: torch.Tensor, layers: list[int]) -> torch.Tensor:
+    """(batch, L+1, hidden) -> (batch, len(layers) * hidden); -1 is the pooled output."""
+    return layer_feats[:, layers].flatten(1)
+
+
 class AIImageDetector:
     """P(image is AI-generated) for whole images or video frames."""
 
@@ -64,6 +82,7 @@ class AIImageDetector:
         head = json.loads(Path(head_path).read_text())
         self.w = torch.tensor(head["coef"], dtype=torch.float32)
         self.b = float(head["intercept"])
+        self.layers = head.get("layers")  # None: first version (pooled output only)
         self.num_parameters = sum(p.numel() for p in model.parameters())
 
     @torch.inference_mode()
@@ -73,6 +92,9 @@ class AIImageDetector:
         out = []
         for i in range(0, len(images), batch_size):
             batch = torch.stack([clip_preprocess(im, self.input_size) for im in images[i:i + batch_size]])
-            feats = clip_features(self.model, batch)
+            if self.layers is None:
+                feats = clip_features(self.model, batch)
+            else:
+                feats = select_layers(clip_layer_features(self.model, batch), self.layers)
             out.append(torch.sigmoid(feats @ self.w + self.b).numpy())
         return np.concatenate(out).astype(np.float32)

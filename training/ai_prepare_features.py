@@ -4,12 +4,19 @@ Images are streamed from the Hugging Face Hub (nothing close to the full multi-T
 downloaded), decoded, preprocessed exactly as in the app (core.ai_detector.clip_preprocess) and
 embedded by every requested CLIP backbone in one pass. Only the features are stored.
 
-Sources and roles (no generator used for testing appears in training):
-  openfake_train  OpenFake core/train                         -> training
-  commfor_train   Community Forensics-Small, 80% of generators -> training
-  ffpp_real_train FF++ c23 real videos (train split), frames  -> training (real video frames)
+Sources and roles (no generator or real source used for testing appears in training):
+  openfake_train  OpenFake core/train                          -> training (images)
+  commfor_train   Community Forensics-Small, 80% of generators  -> training (images)
+  coco_train      COCO 2017 train photos (real)                 -> training (images)
+  ffpp_real_train FF++ c23 real videos (train split), frames    -> training (real video frames)
+  dfd_real_train  Google DFD real actor videos, 4/5 of actors   -> training (real talking-head frames)
+  msrvtt_train    MSR-VTT YouTube clips, 4/5 of clips (real)    -> training (real video frames)
+  tip_train       TIP-I2V: CogVideoX-5B, SVD, Open-Sora videos  -> training (AI video frames)
   commfor_val     Community Forensics-Small, other 20% of generators (unseen) -> validation
-  openfake_val    OpenFake core/validation (seen generators)  -> reported only
+  coco_val        COCO 2017 val photos (real)                   -> validation
+  tip_val         TIP-I2V: Pika, I2VGen-XL (unseen video generators) -> validation
+  dfd_real_val / msrvtt_val  held-out actors / clips (real video) -> validation
+  openfake_val    OpenFake core/validation (seen generators)   -> reported only
   openfake_test   OpenFake core/test: held-out generators (e.g. nano-banana-pro, gpt-image, midjourney-7)
   df26            DF26 videos: Veo 3.1, Kling 3.0, Grok Imagine, Wan, Hunyuan, LTX (video level)
   faces140k       140k Real and Fake Faces (StyleGAN faces vs FFHQ), test folder
@@ -40,7 +47,7 @@ import torch
 from PIL import Image, ImageFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.ai_detector import clip_features, clip_preprocess  # noqa: E402
+from core.ai_detector import clip_layer_features, clip_preprocess  # noqa: E402
 from core.frame_extraction import iter_frames, read_video_info, sample_indices  # noqa: E402
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -163,6 +170,94 @@ def video_frames(paths: Iterable[tuple[Path, dict]], frames_per_video: int) -> I
             print(f"[skip] {path}: {exc}", flush=True)
 
 
+def video_bytes_frames(data: bytes, meta: dict, frames: int, start_frac: float = 0.0) -> Iterator[tuple[Image.Image, dict]]:
+    """Frames from an in-memory video (written to a temp file for OpenCV)."""
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
+        tmp.write(data)
+        tmp.flush()
+        try:
+            info = read_video_info(tmp.name)
+            start = int(info.frame_count * start_frac)
+            idx = [start + i for i in sample_indices(info.frame_count - start, frames)]
+            for i, frame in iter_frames(tmp.name, idx):
+                yield Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), dict(meta, frame_index=i)
+        except Exception as exc:
+            print(f"[skip] {meta.get('video')}: {exc}", flush=True)
+
+
+TIP_FILES = {"cogvideox-5b": "cog", "svd": "svd", "open-sora": "opensora", "pika": "pika", "i2vgen-xl": "i2vgenxl"}
+TIP_ROLES = {"train": ["cogvideox-5b", "svd", "open-sora"], "val": ["pika", "i2vgen-xl"]}
+
+
+def tip_i2v(role: str, videos_per_gen: int, frames: int) -> Iterator[tuple[Image.Image, dict]]:
+    """AI video frames from TIP-I2V eval tars (CC BY-NC 4.0). Image-to-video clips start from a
+    possibly real prompt image, so frames are sampled from the last 70% of each clip only."""
+    import tarfile
+    from huggingface_hub import hf_hub_download
+    for gen in TIP_ROLES[role]:
+        path = hf_hub_download("WenhaoWang/TIP-I2V", f"eval_videos_tar/{TIP_FILES[gen]}_videos_eval.tar", repo_type="dataset")
+        n = 0
+        with tarfile.open(path) as tar:
+            for member in tar:
+                if n >= videos_per_gen:
+                    break
+                if not member.isfile() or not member.name.lower().endswith((".mp4", ".webm", ".mov", ".avi", ".gif")):
+                    continue
+                data = tar.extractfile(member).read()
+                n += 1
+                yield from video_bytes_frames(data, {"label": 1, "generator": gen, "video": f"{gen}/{Path(member.name).stem}"},
+                                              frames, start_frac=0.3)
+        print(f"  TIP-I2V {gen}: {n} videos", flush=True)
+        try:
+            os.remove(os.path.realpath(path))  # free disk before the next tar
+        except OSError:
+            pass
+
+
+def msrvtt(role: str, n_videos: int, frames: int) -> Iterator[tuple[Image.Image, dict]]:
+    """Real YouTube clips from MSR-VTT (webdataset tar on the Hub); clip-level 4:1 train/val split."""
+    from datasets import load_dataset
+    ds = load_dataset("zhanjun/MSR-VTT", split="train", streaming=True)
+    n = 0
+    for row in ds:
+        key = str(row.get("__key__", ""))
+        if (stable_hash(key) % 5 == 0) != (role == "val"):
+            continue
+        data = row.get("mp4")
+        if not data:
+            continue
+        n += 1
+        yield from video_bytes_frames(data, {"label": 0, "generator": "msrvtt_real", "video": key}, frames)
+        if n >= n_videos:
+            break
+
+
+def coco(role: str, n: int, seed: int) -> Iterator[tuple[Image.Image, dict]]:
+    from datasets import Image as HFImage, load_dataset
+    ds = load_dataset("detection-datasets/coco", split="train" if role == "train" else "val", streaming=True)
+    ds = ds.cast_column("image", HFImage(decode=False)).shuffle(seed=seed, buffer_size=500)
+    taken = 0
+    for row in ds:
+        img = to_pil(row["image"])
+        if img is not None:
+            taken += 1
+            yield img, {"label": 0, "generator": "coco_real", "item": str(row.get("image_id", taken))}
+        if taken >= n:
+            break
+
+
+def dfd_real(ff_root: str, role: str, frames: int) -> Iterator[tuple[Image.Image, dict]]:
+    """Google DFD real actor videos (from the FF++ download script); split by actor id."""
+    vdir = Path(ff_root) / "original_sequences" / "actors" / "c23" / "videos"
+    vids = []
+    for p in sorted(vdir.glob("*.mp4")):
+        actor = p.stem.split("__")[0]
+        if (stable_hash(actor) % 5 == 0) == (role == "val"):
+            vids.append((p, {"label": 0, "generator": "dfd_real", "video": p.stem}))
+    yield from video_frames(vids, frames)
+
+
 def ffpp_real(ff_root: str, split_names: set[str], frames: int) -> Iterator[tuple[Image.Image, dict]]:
     import urllib.request
     ids = set()
@@ -229,7 +324,7 @@ def extract(name: str, source: Iterator, models: dict, device, out: Path, train_
         if device.type == "cuda":
             x = x.half()
         for n, m in models.items():
-            feats[n].append(clip_features(m, x).numpy().astype(np.float16))
+            feats[n].append(clip_layer_features(m, x).numpy().astype(np.float16))  # (B, layers+1, D)
         metas.extend(batch_meta)
 
     imgs, meta = [], []
@@ -265,6 +360,13 @@ def main() -> None:
     ap.add_argument("--openfake-val", type=int, default=1500, help="per class")
     ap.add_argument("--openfake-test", type=int, default=3000, help="per class")
     ap.add_argument("--faces140k-test", type=int, default=2000, help="per class")
+    ap.add_argument("--coco-train", type=int, default=6000)
+    ap.add_argument("--coco-val", type=int, default=1000)
+    ap.add_argument("--msrvtt-train", type=int, default=1500, help="videos")
+    ap.add_argument("--msrvtt-val", type=int, default=300, help="videos")
+    ap.add_argument("--tip-train", type=int, default=1000, help="videos per training generator")
+    ap.add_argument("--tip-val", type=int, default=300, help="videos per validation generator")
+    ap.add_argument("--no-video-data", action="store_true", help="skip TIP-I2V / MSR-VTT (reproduces the first version)")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -278,12 +380,22 @@ def main() -> None:
         ("openfake_train", lambda: openfake("train", args.openfake_train, s), True),
         ("commfor_train", lambda: commfor("train", args.commfor_train, s), True),
         ("commfor_val", lambda: commfor("val", args.commfor_val, s + 1), False),
+        ("coco_train", lambda: coco("train", args.coco_train, s), True),
+        ("coco_val", lambda: coco("val", args.coco_val, s + 1), False),
         ("openfake_val", lambda: openfake("validation", args.openfake_val, s + 2), False),
         ("openfake_test", lambda: openfake("test", args.openfake_test, s + 3), False),
     ]
+    if not args.no_video_data:
+        jobs += [("tip_train", lambda: tip_i2v("train", args.tip_train, 4), True),
+                 ("tip_val", lambda: tip_i2v("val", args.tip_val, 4), False),
+                 ("msrvtt_train", lambda: msrvtt("train", args.msrvtt_train, 4), True),
+                 ("msrvtt_val", lambda: msrvtt("val", args.msrvtt_val, 4), False)]
     if args.ff_root:
         jobs += [("ffpp_real_train", lambda: ffpp_real(args.ff_root, {"train"}, 4), True),
                  ("ffpp_real_test", lambda: ffpp_real(args.ff_root, {"test"}, 8), False)]
+        if (Path(args.ff_root) / "original_sequences" / "actors").exists():
+            jobs += [("dfd_real_train", lambda: dfd_real(args.ff_root, "train", 4), True),
+                     ("dfd_real_val", lambda: dfd_real(args.ff_root, "val", 4), False)]
     if args.faces140k:
         jobs.append(("faces140k", lambda: faces140k(args.faces140k, args.faces140k_test, s), False))
     if args.df26:
