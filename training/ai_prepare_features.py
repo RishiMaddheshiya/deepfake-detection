@@ -28,6 +28,7 @@ Usage (Kaggle GPU):
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import io
 import json
@@ -62,7 +63,11 @@ def stable_hash(text: str) -> int:
     return int(hashlib.md5(text.encode()).hexdigest()[:8], 16)
 
 
+MAX_SIDE = 1024  # CLIP sees 224 px; decoding huge originals (up to 8K) at full size exhausts RAM
+
+
 def to_pil(data) -> Image.Image | None:
+    """Decode and immediately cap the size at MAX_SIDE (JPEG draft mode decodes at reduced scale)."""
     try:
         if isinstance(data, Image.Image):
             img = data
@@ -70,7 +75,11 @@ def to_pil(data) -> Image.Image | None:
             img = Image.open(io.BytesIO(data["bytes"])) if data.get("bytes") else Image.open(data["path"])
         else:
             img = Image.open(io.BytesIO(data))
+        if img.format == "JPEG":
+            img.draft("RGB", (MAX_SIDE, MAX_SIDE))
         img = img.convert("RGB")
+        if max(img.size) > MAX_SIDE:
+            img.thumbnail((MAX_SIDE, MAX_SIDE), Image.BICUBIC)
         return img if min(img.size) >= 64 else None
     except Exception:
         return None
@@ -94,6 +103,14 @@ def shrink(img: Image.Image, max_side: int = 1024) -> Image.Image:
         img = img.copy()
         img.thumbnail((max_side, max_side), Image.BICUBIC)
     return img
+
+
+def ram_gb() -> float:
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / 1e9
+    except Exception:
+        return float("nan")
 
 
 class Quota:
@@ -120,7 +137,7 @@ class Quota:
 def openfake(split: str, per_class: int, seed: int) -> Iterator[tuple[Image.Image, dict]]:
     from datasets import Image as HFImage, load_dataset
     ds = load_dataset("ComplexDataLab/OpenFake", "core", split=split, streaming=True)
-    ds = ds.cast_column("image", HFImage(decode=False)).shuffle(seed=seed, buffer_size=1000)
+    ds = ds.cast_column("image", HFImage(decode=False)).shuffle(seed=seed, buffer_size=400)
     q = Quota(per_class)
     for scanned, row in enumerate(ds):
         if scanned >= per_class * 8:  # stop even if a class cannot be filled (few generators)
@@ -140,7 +157,7 @@ def commfor(role: str, per_class: int, seed: int) -> Iterator[tuple[Image.Image,
     """role 'train': generators with hash%5 != 0; role 'val': the remaining (unseen) generators."""
     from datasets import load_dataset
     ds = load_dataset("OwensLab/CommunityForensics-Small", split="train", streaming=True)
-    ds = ds.shuffle(seed=seed, buffer_size=1000)
+    ds = ds.shuffle(seed=seed, buffer_size=400)
     q = Quota(per_class, gen_cap_frac=0.05)
     for scanned, row in enumerate(ds):
         if scanned >= per_class * 20:  # about 4/5 of rows belong to the other role
@@ -165,7 +182,7 @@ def video_frames(paths: Iterable[tuple[Path, dict]], frames_per_video: int) -> I
         try:
             info = read_video_info(path)
             for idx, frame in iter_frames(path, sample_indices(info.frame_count, frames_per_video)):
-                yield Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), dict(meta, frame_index=idx)
+                yield shrink(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))), dict(meta, frame_index=idx)
         except Exception as exc:
             print(f"[skip] {path}: {exc}", flush=True)
 
@@ -181,7 +198,7 @@ def video_bytes_frames(data: bytes, meta: dict, frames: int, start_frac: float =
             start = int(info.frame_count * start_frac)
             idx = [start + i for i in sample_indices(info.frame_count - start, frames)]
             for i, frame in iter_frames(tmp.name, idx):
-                yield Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), dict(meta, frame_index=i)
+                yield shrink(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))), dict(meta, frame_index=i)
         except Exception as exc:
             print(f"[skip] {meta.get('video')}: {exc}", flush=True)
 
@@ -335,7 +352,7 @@ def extract(name: str, source: Iterator, models: dict, device, out: Path, train_
             flush(imgs, meta)
             imgs, meta = [], []
             if len(metas) % (batch_size * 20) == 0:
-                print(f"  {name}: {len(metas)} images ({time.time() - t0:.0f}s)", flush=True)
+                print(f"  {name}: {len(metas)} images ({time.time() - t0:.0f}s, RAM {ram_gb():.1f} GB)", flush=True)
     if imgs:
         flush(imgs, meta)
     if not metas:
@@ -345,6 +362,12 @@ def extract(name: str, source: Iterator, models: dict, device, out: Path, train_
     np.savez(path, **{n: np.concatenate(v) for n, v in feats.items()}, meta=df.to_json(orient="records"))
     print(f"{name}: {len(df)} samples, labels {df['label'].value_counts().to_dict()}, "
           f"{df['generator'].nunique()} generators, {time.time() - t0:.0f}s", flush=True)
+    feats.clear()
+    metas.clear()
+    del df
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def main() -> None:
@@ -375,6 +398,7 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = load_backbones(args.backbones, device)
     print(f"device={device}, backbones={list(models)}", flush=True)
+    (out / "backbones.json").write_text(json.dumps({n: BACKBONES[n] for n in models}))
     s = args.seed
     jobs = [
         ("openfake_train", lambda: openfake("train", args.openfake_train, s), True),
