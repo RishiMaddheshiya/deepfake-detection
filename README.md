@@ -141,6 +141,24 @@ Training stopped early after 9 epochs; the checkpoint from epoch 6 was kept. At 
 |---|---|
 | ![Confusion matrices](outputs/evaluation/confusion_matrix.png) | ![ROC curves](outputs/evaluation/roc_curve.png) |
 
+### Experiment: retraining for small and compressed faces (not deployed)
+
+A real phone video forwarded on WhatsApp (392×848) was called Fake. Its faces were 50–75 px. Per-face scores showed the smallest faces (52–56 px, back row) at 0.63–0.87 and the larger front-row faces (65–71 px) at 0.04–0.23. FaceForensics++ hardly contains such faces: only 0.29% of training faces are under 80 px, and 95% of c23 test faces are at least 98 px (median 167 px).
+
+A second model was trained with FF++ **c40** videos added to c23 and a *small-faces* augmentation (faces rendered at 40–160 px, JPEG-compressed, then upscaled like the app does). Both models were scored on the same held-out tests, each at its own threshold (old 0.652, new 0.900, chosen on validation). Full tables are in [`outputs/evaluation_faceswap_v2/`](outputs/evaluation_faceswap_v2/COMPARISON.md); weights are at [metallurgical/deepfake-effnet-b0-ffpp-v2](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp-v2).
+
+| Video-level test | AUC old → new | FPR old → new | Recall old → new |
+|---|---|---|---|
+| FF++ c23 test | 0.988 → 0.979 | 0.021 → 0.014 | 0.916 → 0.832 |
+| FF++ c40 test | 0.853 → 0.955 | 0.100 → 0.043 | 0.643 → 0.711 |
+| c23 test, faces at 96 px + JPEG 60 | 0.898 → 0.939 | 0.093 → 0.014 | 0.725 → 0.686 |
+| c23 test, faces at 64 px + JPEG 60 | 0.829 → 0.914 | 0.107 → 0.000 | 0.611 → 0.537 |
+| c23 test, faces at 48 px + JPEG 60 | 0.793 → 0.885 | 0.393 → 0.014 | 0.796 → 0.487 |
+| FaceShifter (unseen method) | 0.697 → 0.708 | 0.021 → 0.014 | 0.036 → 0.071 |
+| DeepFakeDetection (other dataset) | 0.857 → 0.792 | 0.100 → 0.090 | 0.640 → 0.433 |
+
+The new model largely stops calling compressed or small real faces fake. On the WhatsApp video it returns Real (the old model said Fake). It is worse on DeepFakeDetection, where faces are large (median 225 px): AUC drops from 0.857 to 0.792 and recall from 0.64 to 0.43. Its higher threshold also makes it catch fewer fakes overall. Adoption rules were fixed before the run: c23 AUC may not fall by more than 0.01, DFD AUC may not fall, and small-face/c40 results must improve. The DFD rule failed, so **the app keeps the original model**. Training stopped early after 9 epochs (best epoch 6, validation video AUC 0.964).
+
 ## Screenshots
 
 ![Dashboard](docs/screenshots/dashboard.png)
@@ -232,7 +250,7 @@ The app runs on the free Streamlit Community Cloud straight from this GitHub rep
 
 - The face-swap model was trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows). Fully generated images are handled by the separate AI-generated detector, which also misses some new generators.
 - Only faces are analysed. Audio, body and background manipulations are not.
-- Small (< 40 px), profile, occluded or heavily filtered faces reduce reliability.
+- Small faces are a known failure: FF++ has almost no faces under 80 px, and the deployed model called a real WhatsApp video with 50–75 px faces Fake (see the experiment above). Faces under 40 px are skipped. Profile, occluded or heavily filtered faces also reduce reliability.
 - Sensitive to compression it never saw in training. In our checks, a real face that scored 0.004 as a still photo scored 0.65 on average after re-encoding with the old MPEG-4 Part 2 (`mp4v`) codec, while the same clip encoded with H.264 scored 0.11 (Real). Old scanned photos can land in the Uncertain band for the same reason.
 - A probability is not proof. Use results as one signal among others, never as the sole basis for a decision about a person.
 
