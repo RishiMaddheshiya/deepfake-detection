@@ -232,7 +232,7 @@ The app runs on the free Streamlit Community Cloud straight from this GitHub rep
 
 - The face-swap model was trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows). Fully generated images are handled by the separate AI-generated detector, which also misses some new generators.
 - Only faces are analysed. Audio, body and background manipulations are not.
-- The face-swap check skips faces smaller than 80 px (`DF_FACE_SWAP_MIN_SIZE`). A real phone video forwarded on WhatsApp (392×848, faces 50–75 px) was called Fake before this limit was added: upscaled small faces and heavy compression look like manipulation to a model trained on 480p–1080p news footage. Videos with only small faces get "Faces too small" from this check, and the overall verdict then rests on the AI-generated check. Profile, occluded or heavily filtered faces also reduce reliability.
+- Small (< 40 px), profile, occluded or heavily filtered faces reduce reliability.
 - Sensitive to compression it never saw in training. In our checks, a real face that scored 0.004 as a still photo scored 0.65 on average after re-encoding with the old MPEG-4 Part 2 (`mp4v`) codec, while the same clip encoded with H.264 scored 0.11 (Real). Old scanned photos can land in the Uncertain band for the same reason.
 - A probability is not proof. Use results as one signal among others, never as the sole basis for a decision about a person.
 

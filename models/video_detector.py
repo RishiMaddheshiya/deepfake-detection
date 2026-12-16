@@ -27,7 +27,6 @@ class FrameResult:
     faces: list[FaceResult]
     thumbnail: np.ndarray  # annotated RGB frame, downscaled
     ai_score: float | None = None  # P(frame is AI-generated), whole frame
-    small_faces: int = 0  # faces found but too small for the face-swap check
 
     @property
     def score(self) -> float | None:
@@ -50,10 +49,6 @@ class VideoResult:
     @property
     def total_faces(self) -> int:
         return sum(len(f.faces) for f in self.frames)
-
-    @property
-    def small_faces(self) -> int:
-        return sum(f.small_faces for f in self.frames)
 
     def suspicious_frames(self) -> list[FrameResult]:
         """Frames that either detector scores above its uncertain band, most suspicious first."""
@@ -95,23 +90,23 @@ class VideoDetector:
         indices = sample_indices(info.frame_count, min(num_frames, config.MAX_SAMPLED_FRAMES))
 
         frames: list[FrameResult] = []
-        pending: list[tuple[int, np.ndarray, list, list, int]] = []  # (index, frame, boxes, crops, n_small)
+        pending: list[tuple[int, np.ndarray, list, list]] = []  # (index, frame, boxes, crops)
 
         def flush() -> None:
-            all_crops = [c for _, _, _, crops, _ in pending for c in crops]
+            all_crops = [c for _, _, _, crops in pending for c in crops]
             probs = self.classifier.predict(all_crops).tolist()
-            ai_probs = (self.ai_detector.predict([f[:, :, ::-1] for _, f, _, _, _ in pending]).tolist()
+            ai_probs = (self.ai_detector.predict([f[:, :, ::-1] for _, f, _, _ in pending]).tolist()
                         if self.ai_detector is not None else [None] * len(pending))
             pos = 0
-            for (idx, frame, boxes, crops, n_small), ai_p in zip(pending, ai_probs):
+            for (idx, frame, boxes, crops), ai_p in zip(pending, ai_probs):
                 faces = build_face_results(boxes, crops, probs[pos:pos + len(crops)], self.classifier.threshold, margin)
                 pos += len(crops)
-                frames.append(FrameResult(idx, idx / info.fps, faces, _thumbnail(annotate(frame, faces)), ai_p, n_small))
+                frames.append(FrameResult(idx, idx / info.fps, faces, _thumbnail(annotate(frame, faces)), ai_p))
             pending.clear()
 
         for n, (idx, frame) in enumerate(iter_frames(path, indices), start=1):
-            boxes, n_small = self.face_detector.detect_with_stats(frame)
-            pending.append((idx, frame, boxes, crop_faces(frame, boxes, self.classifier), n_small))
+            boxes = self.face_detector.detect(frame)
+            pending.append((idx, frame, boxes, crop_faces(frame, boxes, self.classifier)))
             if len(pending) == CHUNK_FRAMES:
                 flush()
             if progress:
@@ -121,8 +116,7 @@ class VideoDetector:
 
         if not frames:
             raise ValueError("No frames could be decoded from this video.")
-        summary = summarise_video([f.score for f in frames], self.classifier.threshold, margin, min_fraction,
-                                   small_faces=sum(f.small_faces for f in frames))
+        summary = summarise_video([f.score for f in frames], self.classifier.threshold, margin, min_fraction)
         ai_summary = ai_threshold = None
         if self.ai_detector is not None:
             ai_threshold = self.ai_detector.threshold

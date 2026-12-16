@@ -78,7 +78,7 @@ class ImageDetector:
         crops = crop_faces(image_bgr, boxes, self.classifier)
         probs = self.classifier.predict(crops).tolist()
         faces = build_face_results(boxes, crops, probs, self.classifier.threshold, margin)
-        summary = summarise_image([f.p_fake for f in faces], self.classifier.threshold, margin, skipped_small)
+        summary = summarise_image([f.p_fake for f in faces], self.classifier.threshold, margin)
         ai_p = ai_verdict = ai_threshold = None
         if self.ai_detector is not None:
             ai_threshold = self.ai_detector.threshold

@@ -44,12 +44,7 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 # ---------------------------------------------------------------- face detection
 FACE_SCORE_THRESHOLD = float(_env("DF_FACE_SCORE", "0.8"))
 FACE_NMS_THRESHOLD = 0.3
-FACE_MIN_SIZE = int(_env("DF_FACE_MIN_SIZE", "40"))      # pixels, in the original image (training-set extraction)
-# The app's face-swap check only judges faces at least this large. Smaller faces are upscaled 3-4x to the
-# 224 px model input; on phone / WhatsApp videos the blur and compression of such faces were read as
-# manipulation (a real 392x848 wedding video with 50-75 px faces was called Fake). FaceForensics++ videos
-# are 480p-1080p news footage with larger faces.
-FACE_SWAP_MIN_SIZE = int(_env("DF_FACE_SWAP_MIN_SIZE", "80"))
+FACE_MIN_SIZE = int(_env("DF_FACE_MIN_SIZE", "40"))      # pixels, in the original image
 DETECTION_MAX_SIDE = 640                                  # frames are downscaled to this for detection
 MAX_FACES_PER_IMAGE = 10
 

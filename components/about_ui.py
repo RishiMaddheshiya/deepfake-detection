@@ -8,8 +8,7 @@ import config
 PIPELINE = [
     ("Check for AI generation", "A frozen CLIP vision transformer embeds the whole image (or each sampled video frame) "
                                 "and a linear head estimates the probability that it was made by an AI generator."),
-    ("Detect faces", f"OpenCV YuNet finds every face; faces under {config.FACE_SWAP_MIN_SIZE} px are not judged by the "
-                     "face-swap model (too small and blurry once upscaled)."),
+    ("Detect faces", "OpenCV YuNet finds every face; faces under 40 px are skipped as too small to judge."),
     ("Crop", "Each box is enlarged 1.3× to keep blending edges in view, then resized to 256 px."),
     ("Classify", "EfficientNet-B0 scores the centre 224 px and returns the probability that the face is fake."),
     ("Decide", "Scores near each detector's calibrated threshold are reported as Uncertain. A video's verdict needs a "
