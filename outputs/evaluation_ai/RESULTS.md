@@ -1,132 +1,150 @@
 # AI-generated image / video detector: evaluation
 
-Generated 2026-12-14T23:57:24+00:00 by `training/ai_train_eval.py`. Test sets were not used for any choice.
+Generated 2026-12-15T22:42:30+00:00 by `training/ai_train_eval.py`. Test sets were not used for any choice.
 
-Backbone **openai/clip-vit-base-patch16** (frozen) + logistic regression, threshold **0.469** (Youden's J on unseen-generator validation (Community Forensics)).
+Backbone **openai/clip-vit-base-patch16** (frozen) + logistic regression, threshold **0.370** (Youden's J on validation: unseen image and video generators, held-out real photos and videos).
 
-## Backbone selection (validation: unseen Community Forensics generators)
+## Model selection (validation: unseen image and video generators, held-out real photos and videos)
 
-| Backbone | Best C | Validation ROC-AUC |
-|---|---|---|
-| B16 | 10.0 | 0.9593 |
-| L14 | 3.0 | 0.9791 |
+| Backbone | Layers | Best C | Image val AUC | Video val AUC | Score |
+|---|---|---|---|---|---|
+| B16 | all | 10.0 | 0.9947 | 0.9995 | 0.9971 |
+| L14 | every_other+pooled | 3.0 | 0.9985 | 1.0000 | 0.9992 |
+
+_Designed after seeing version-1 test results; test sets are unchanged, so they are not fully blind._
 
 ## Test results
 
 | Evaluation set | Level | Real / Fake | Accuracy | Balanced acc. | Precision | Recall | F1 | ROC-AUC | FPR | FNR |
 |---|---|---|---|---|---|---|---|---|---|---|
-| OpenFake test: held-out image generators | image | 2999 / 3000 | 0.658 | 0.658 | 0.608 | 0.890 | 0.722 | 0.809 | 0.575 | 0.110 |
-| DF26: held-out video generators (2026) | frame | 2168 / 19360 | 0.363 | 0.589 | 0.955 | 0.306 | 0.463 | 0.679 | 0.129 | 0.694 |
-| DF26: held-out video generators (2026) | video | 271 / 2420 | 0.359 | 0.588 | 0.956 | 0.302 | 0.459 | 0.685 | 0.126 | 0.698 |
-| OpenFake validation: seen generators | image | 1498 / 1500 | 0.828 | 0.828 | 0.781 | 0.911 | 0.841 | 0.921 | 0.256 | 0.089 |
-| FF++ real test videos (false alarms only) | frame | 1120 / 0 | 0.997 | 0.499 | 0.000 | 0.000 | 0.000 | n/a | 0.003 | 0.000 |
-| FF++ real test videos (false alarms only) | video | 140 / 0 | 1.000 | 0.500 | 0.000 | 0.000 | 0.000 | n/a | 0.000 | 0.000 |
+| OpenFake test: held-out image generators | image | 2999 / 3000 | 0.828 | 0.828 | 0.792 | 0.888 | 0.838 | 0.923 | 0.233 | 0.112 |
+| DF26: held-out video generators (2026) | frame | 2168 / 19360 | 0.509 | 0.655 | 0.963 | 0.472 | 0.634 | 0.745 | 0.162 | 0.528 |
+| DF26: held-out video generators (2026) | video | 271 / 2420 | 0.525 | 0.659 | 0.962 | 0.491 | 0.650 | 0.753 | 0.173 | 0.509 |
+| 140k faces: StyleGAN vs FFHQ | image | 2000 / 2000 | 0.505 | 0.505 | 0.788 | 0.013 | 0.026 | 0.686 | 0.004 | 0.987 |
+| OpenFake validation: seen generators | image | 1497 / 1500 | 0.920 | 0.920 | 0.886 | 0.963 | 0.923 | 0.983 | 0.124 | 0.037 |
+| FF++ real test videos (false alarms only) | frame | 1120 / 0 | 0.990 | 0.495 | 0.000 | 0.000 | 0.000 | n/a | 0.010 | 0.000 |
+| FF++ real test videos (false alarms only) | video | 140 / 0 | 0.993 | 0.496 | 0.000 | 0.000 | 0.000 | n/a | 0.007 | 0.000 |
+| TIP-I2V Pika + I2VGen-XL (validation, unseen in training) | frame | 0 / 2400 | 0.996 | 0.498 | 1.000 | 0.996 | 0.998 | n/a | 0.000 | 0.004 |
+| TIP-I2V Pika + I2VGen-XL (validation, unseen in training) | video | 0 / 600 | 0.997 | 0.498 | 1.000 | 0.997 | 0.998 | n/a | 0.000 | 0.003 |
 
 ### OpenFake test: held-out image generators: per generator
 
 | Generator | Fake images | Recall | ROC-AUC vs real |
 |---|---|---|---|
-| flux.2-klein-9b | 360 | 0.814 | 0.704 |
-| gpt-image-1.5 | 360 | 0.972 | 0.922 |
-| illustrious | 360 | 0.994 | 0.957 |
-| midjourney-7 | 360 | 0.794 | 0.679 |
-| z-image-turbo | 360 | 0.883 | 0.781 |
-| veo-3 | 313 | 0.920 | 0.837 |
-| wan-video-2.5 | 161 | 0.969 | 0.910 |
-| recraft-v3 | 136 | 0.559 | 0.516 |
-| ernie-image-turbo | 84 | 0.905 | 0.848 |
-| sora-2 | 84 | 0.941 | 0.867 |
-| lumina-17-2-25 | 74 | 1.000 | 0.929 |
-| gpt-image-2 | 63 | 0.889 | 0.844 |
-| nano-banana-pro | 48 | 0.958 | 0.855 |
-| seedream-v5.0 | 47 | 0.979 | 0.931 |
-| aurora-20-1-25 | 41 | 0.829 | 0.700 |
-| recraft-v2 | 36 | 0.917 | 0.761 |
-| ideogram-2.0 | 35 | 0.829 | 0.691 |
-| ernie-image | 34 | 0.971 | 0.860 |
-| frames-23-1-25 | 26 | 1.000 | 0.847 |
-| halfmoon-4-4-25 | 18 | 0.722 | 0.604 |
+| flux.2-klein-9b | 360 | 0.683 | 0.808 |
+| gpt-image-1.5 | 360 | 0.967 | 0.976 |
+| illustrious | 360 | 1.000 | 0.997 |
+| midjourney-7 | 360 | 0.778 | 0.849 |
+| z-image-turbo | 360 | 0.903 | 0.928 |
+| veo-3 | 312 | 0.974 | 0.977 |
+| wan-video-2.5 | 164 | 0.994 | 0.986 |
+| recraft-v3 | 141 | 0.667 | 0.777 |
+| sora-2 | 83 | 0.976 | 0.976 |
+| ernie-image-turbo | 82 | 0.902 | 0.937 |
+| lumina-17-2-25 | 74 | 0.946 | 0.963 |
+| gpt-image-2 | 60 | 0.900 | 0.951 |
+| nano-banana-pro | 47 | 0.979 | 0.974 |
+| seedream-v5.0 | 46 | 1.000 | 0.981 |
+| aurora-20-1-25 | 42 | 0.952 | 0.948 |
+| recraft-v2 | 38 | 1.000 | 0.952 |
+| ernie-image | 34 | 0.971 | 0.962 |
+| ideogram-2.0 | 33 | 0.849 | 0.890 |
+| frames-23-1-25 | 24 | 1.000 | 0.961 |
+| halfmoon-4-4-25 | 20 | 0.550 | 0.752 |
 
 ### DF26: held-out video generators (2026): per generator
 
 | Generator | Fake videos | Recall | ROC-AUC vs real |
 |---|---|---|---|
-| HunyuanVideo_1.5_14b_i2v | 271 | 0.140 | 0.542 |
-| HunyuanVideo_1.5_14b_t2v | 271 | 0.181 | 0.632 |
-| LTX_2.3_distilled_i2v | 271 | 0.114 | 0.524 |
-| LTX_2.3_distilled_t2v | 271 | 0.173 | 0.610 |
-| Wan_2.2_14b_i2v | 271 | 0.129 | 0.532 |
-| Wan_2.2_14b_t2v | 271 | 0.354 | 0.766 |
-| Veo_3.1 | 200 | 0.410 | 0.813 |
-| Grok_Imagine | 199 | 0.899 | 0.951 |
-| Kling_3.0 | 198 | 0.384 | 0.814 |
-| Wan_2.6 | 197 | 0.492 | 0.849 |
+| HunyuanVideo_1.5_14b_i2v | 271 | 0.229 | 0.589 |
+| HunyuanVideo_1.5_14b_t2v | 271 | 0.546 | 0.796 |
+| LTX_2.3_distilled_i2v | 271 | 0.284 | 0.659 |
+| LTX_2.3_distilled_t2v | 271 | 0.369 | 0.740 |
+| Wan_2.2_14b_i2v | 271 | 0.177 | 0.530 |
+| Wan_2.2_14b_t2v | 271 | 0.491 | 0.788 |
+| Veo_3.1 | 200 | 0.850 | 0.907 |
+| Grok_Imagine | 199 | 0.794 | 0.906 |
+| Kling_3.0 | 198 | 0.677 | 0.858 |
+| Wan_2.6 | 197 | 0.802 | 0.906 |
+
+### 140k faces: StyleGAN vs FFHQ: per generator
+
+| Generator | Fake images | Recall | ROC-AUC vs real |
+|---|---|---|---|
+| stylegan | 2000 | 0.013 | 0.686 |
 
 ### OpenFake validation: seen generators: per generator
 
 | Generator | Fake images | Recall | ROC-AUC vs real |
 |---|---|---|---|
-| one-obsession-17-red-sdxl | 37 | 1.000 | 0.981 |
-| cyberrealistic-pony-v14.1 | 36 | 0.917 | 0.918 |
-| novaanimexl_ilv140 | 35 | 1.000 | 0.995 |
-| playground-v2.5-1024px-aesthetic | 35 | 0.971 | 0.958 |
-| sdxl-juggernaut | 34 | 0.912 | 0.919 |
-| animagine-xl-3.1 | 33 | 0.970 | 0.970 |
-| sd-3.5 | 33 | 0.849 | 0.879 |
-| seedream-v4.5 | 33 | 0.909 | 0.953 |
-| cyberrealistic-pony-v14.0 | 32 | 1.000 | 0.956 |
-| cyberrealistic-pony-v15.0 | 32 | 0.938 | 0.937 |
-| sd-xl-v1.0-vae-fix | 32 | 1.000 | 0.993 |
-| sd-1.5-epicdream | 31 | 0.903 | 0.888 |
-| studio-ghibli-wan2.1-t2v-14b-v1.0 | 31 | 1.000 | 0.986 |
-| dalle-3 | 30 | 0.967 | 0.969 |
-| sd-turbo | 30 | 0.867 | 0.915 |
-| seedream-v4.0 | 30 | 0.933 | 0.947 |
-| sdxl | 29 | 0.931 | 0.935 |
-| flux-amateursnapshotphotos | 28 | 0.714 | 0.787 |
-| flux.1-dev | 28 | 0.929 | 0.920 |
-| midjourney-6 | 28 | 0.857 | 0.887 |
-| flux.2-klein-4b | 27 | 0.815 | 0.885 |
-| sdxl-epic-realism | 27 | 0.852 | 0.867 |
-| wan-video-2.2 | 27 | 0.963 | 0.967 |
-| cyberrealistic-pony-v16.0 | 26 | 0.962 | 0.946 |
-| grok-2-image-1212 | 26 | 0.885 | 0.909 |
-| realistic_vision_v5.1_novae | 26 | 0.846 | 0.887 |
-| sd-2.1 | 26 | 0.885 | 0.907 |
-| stable-diffusion-xl-base-1.0 | 26 | 0.962 | 0.927 |
-| flux.2-dev | 25 | 0.760 | 0.871 |
-| flux.2-klein-base-4b | 25 | 0.920 | 0.926 |
-| imagen-3.0-002 | 25 | 0.880 | 0.881 |
-| mystic | 25 | 0.880 | 0.889 |
-| animagine-xl-3.0 | 24 | 0.958 | 0.946 |
-| stable-diffusion-v1-5 | 24 | 0.833 | 0.909 |
-| anima-preview2 | 23 | 0.957 | 0.959 |
-| flux-realism | 23 | 0.783 | 0.866 |
-| nano-banana-2 | 23 | 0.913 | 0.924 |
-| sdxl-1.0 | 23 | 1.000 | 0.989 |
-| tiny-random-sana | 23 | 1.000 | 0.976 |
-| chroma | 22 | 0.955 | 0.919 |
-| gpt-image-1 | 22 | 0.955 | 0.915 |
-| ideogram-3.0 | 22 | 0.818 | 0.859 |
-| sd-1.5 | 22 | 0.864 | 0.856 |
-| sdxl-realvis-v5 | 22 | 0.818 | 0.842 |
-| stable-diffusion-v1-4 | 22 | 0.818 | 0.881 |
-| cyberrealistic-xl-v9.0 | 21 | 1.000 | 0.964 |
-| flux-1.1-pro | 21 | 0.905 | 0.880 |
-| hidream-i1-full | 21 | 0.809 | 0.846 |
-| sd-1.5-dreamshaper | 21 | 1.000 | 0.976 |
-| anima-preview | 20 | 0.950 | 0.954 |
-| imagen-4.0 | 20 | 0.900 | 0.931 |
-| kolors-v1.0 | 20 | 0.950 | 0.976 |
-| qwen-image | 20 | 0.650 | 0.685 |
-| flux-mvc5000 | 19 | 0.789 | 0.866 |
-| sdxl-touchofrealism | 19 | 1.000 | 0.947 |
-| sdxl-turbo | 19 | 0.947 | 0.913 |
-| animagine-xl-4.0 | 18 | 1.000 | 0.998 |
-| flux.1-schnell | 18 | 0.944 | 0.922 |
+| novaanimexl_ilv140 | 37 | 1.000 | 0.999 |
+| cyberrealistic-pony-v14.1 | 36 | 1.000 | 0.996 |
+| sdxl-juggernaut | 35 | 0.971 | 0.990 |
+| flux.1-dev | 33 | 1.000 | 0.993 |
+| sdxl | 33 | 1.000 | 0.998 |
+| seedream-v4.5 | 33 | 0.909 | 0.967 |
+| dalle-3 | 32 | 1.000 | 0.999 |
+| sd-turbo | 32 | 1.000 | 0.996 |
+| cyberrealistic-pony-v15.0 | 31 | 1.000 | 0.989 |
+| seedream-v4.0 | 31 | 0.935 | 0.971 |
+| studio-ghibli-wan2.1-t2v-14b-v1.0 | 31 | 1.000 | 1.000 |
+| animagine-xl-3.1 | 30 | 1.000 | 0.999 |
+| playground-v2.5-1024px-aesthetic | 30 | 1.000 | 0.999 |
+| sd-1.5-epicdream | 30 | 1.000 | 0.994 |
+| sd-xl-v1.0-vae-fix | 30 | 1.000 | 0.997 |
+| flux-amateursnapshotphotos | 29 | 0.759 | 0.918 |
+| flux.2-klein-4b | 29 | 0.793 | 0.913 |
+| flux.2-klein-base-4b | 29 | 0.966 | 0.987 |
+| flux.2-dev | 28 | 0.964 | 0.984 |
+| one-obsession-17-red-sdxl | 28 | 1.000 | 0.994 |
+| realistic_vision_v5.1_novae | 28 | 1.000 | 0.996 |
+| sd-3.5 | 28 | 1.000 | 0.988 |
+| stable-diffusion-v1-5 | 28 | 1.000 | 0.995 |
+| cyberrealistic-pony-v14.0 | 27 | 1.000 | 0.995 |
+| imagen-3.0-002 | 27 | 0.889 | 0.970 |
+| wan-video-2.2 | 27 | 1.000 | 0.994 |
+| cyberrealistic-pony-v16.0 | 25 | 1.000 | 0.995 |
+| flux-1.1-pro | 25 | 0.880 | 0.974 |
+| sd-1.5 | 25 | 0.920 | 0.979 |
+| sdxl-epic-realism | 25 | 1.000 | 0.991 |
+| stable-diffusion-v1-4 | 25 | 1.000 | 0.992 |
+| chroma | 24 | 0.958 | 0.977 |
+| kolors-v1.0 | 24 | 1.000 | 0.988 |
+| sd-2.1 | 24 | 0.958 | 0.990 |
+| anima-preview2 | 23 | 1.000 | 0.993 |
+| gpt-image-1 | 23 | 0.913 | 0.958 |
+| grok-2-image-1212 | 23 | 1.000 | 0.992 |
+| ideogram-3.0 | 23 | 0.957 | 0.972 |
+| midjourney-6 | 23 | 0.870 | 0.973 |
+| mystic | 23 | 0.957 | 0.984 |
+| sd-1.5-dreamshaper | 23 | 1.000 | 0.996 |
+| anima-preview | 22 | 1.000 | 0.995 |
+| animagine-xl-4.0 | 22 | 1.000 | 1.000 |
+| flux-realism | 22 | 0.909 | 0.954 |
+| imagen-4.0 | 22 | 0.955 | 0.982 |
+| qwen-image | 22 | 0.727 | 0.905 |
+| sdxl-realvis-v5 | 22 | 0.955 | 0.951 |
+| stable-diffusion-xl-base-1.0 | 22 | 1.000 | 0.998 |
+| tiny-random-sana | 22 | 1.000 | 1.000 |
+| flux.1-schnell | 21 | 1.000 | 0.995 |
+| nano-banana-2 | 21 | 0.905 | 0.956 |
+| hidream-i1-full | 20 | 0.900 | 0.963 |
+| sdxl-touchofrealism | 20 | 1.000 | 0.998 |
+| sdxl-turbo | 20 | 0.950 | 0.981 |
+| animagine-xl-3.0 | 19 | 1.000 | 0.998 |
+| flux-mvc5000 | 19 | 0.895 | 0.965 |
+| sdxl-1.0 | 18 | 1.000 | 0.999 |
+| cyberrealistic-xl-v9.0 | 16 | 1.000 | 0.985 |
+
+### TIP-I2V Pika + I2VGen-XL (validation, unseen in training): per generator
+
+| Generator | Fake videos | Recall | ROC-AUC vs real |
+|---|---|---|---|
+| i2vgen-xl | 300 | 0.993 | nan |
+| pika | 300 | 1.000 | nan |
 
 ## Training vs. test
 
-Training accuracy 0.895 on 20877 real / 18000 fake training images (JPEG re-encoded, same threshold). Compare with the test rows above.
+Training accuracy 0.979 on 27977 real / 30000 fake training images (JPEG re-encoded, same threshold). Compare with the test rows above.
 
 ![ROC curves](roc_curve.png)
