@@ -22,10 +22,7 @@ def read_manifest(data_dir: Path | str) -> pd.DataFrame:
     bad = df["label"] != expected
     if bad.any():
         raise ValueError(f"{int(bad.sum())} manifest rows have labels that do not match their method")
-    if "compression" not in df:
-        df["compression"] = "c23"   # manifests written before c40 support
-    # The same clip at two compression levels counts as two videos for video-level metrics.
-    df["video_key"] = df["source"] + "/" + df["method"] + "/" + df["compression"] + "/" + df["video_id"]
+    df["video_key"] = df["source"] + "/" + df["method"] + "/" + df["video_id"]
     return df
 
 
@@ -43,51 +40,6 @@ class RandomJPEG:
         return cv2.imdecode(buf, cv2.IMREAD_UNCHANGED) if ok else rgb
 
 
-def shrink_face(rgb: np.ndarray, face_px: float, jpeg_quality: int | None,
-                margin: float = config.FACE_MARGIN) -> np.ndarray:
-    """Re-render a face crop as if the face had been `face_px` pixels wide in the frame.
-
-    Mirrors what the app does with a small face: the crop (face x margin) exists at low resolution, is
-    compressed, and is then upscaled with linear interpolation (core.face_detection.crop_face).
-    """
-    h, w = rgb.shape[:2]
-    side = max(8, int(round(face_px * margin)))
-    if side >= min(h, w):
-        return rgb
-    small = cv2.resize(rgb, (side, side), interpolation=cv2.INTER_AREA)
-    if jpeg_quality is not None:
-        ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])
-        if ok:
-            small = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
-    return cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
-
-
-class RandomSmallFace:
-    """Small, compressed faces from phone / messaging-app video: face size log-uniform in `face_px`,
-    JPEG-compressed at that size with probability `p_jpeg`, then upscaled back."""
-
-    def __init__(self, face_px=(40, 160), quality=(25, 85), p=0.4, p_jpeg=0.7):
-        self.face_px, self.quality, self.p, self.p_jpeg = face_px, quality, p, p_jpeg
-
-    def __call__(self, rgb: np.ndarray) -> np.ndarray:
-        if random.random() > self.p:
-            return rgb
-        lo, hi = np.log(self.face_px[0]), np.log(self.face_px[1])
-        face = float(np.exp(random.uniform(lo, hi)))
-        q = random.randint(*self.quality) if random.random() < self.p_jpeg else None
-        return shrink_face(rgb, face, q)
-
-
-class Degrade:
-    """Deterministic version of RandomSmallFace for evaluation."""
-
-    def __init__(self, face_px: int, jpeg_quality: int | None):
-        self.face_px, self.jpeg_quality = face_px, jpeg_quality
-
-    def __call__(self, rgb: np.ndarray) -> np.ndarray:
-        return shrink_face(rgb, self.face_px, self.jpeg_quality)
-
-
 class RandomDownscale:
     """Downscale then upscale back, simulating low-resolution uploads."""
 
@@ -103,19 +55,9 @@ class RandomDownscale:
         return cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
-AUGMENT_VERSIONS = ("v1", "small-faces")
-
-
-def build_train_transform(input_size: int = config.INPUT_SIZE, mean=config.IMAGENET_MEAN, std=config.IMAGENET_STD,
-                          augment: str = "small-faces"):
-    """Augmentations: compression, resolution loss, blur, colour, flip, random crop.
-
-    "v1": the first model's recipe (mild downscaling, p=0.2). "small-faces": adds RandomSmallFace, which
-    renders faces as small as 40 px, compresses them and upscales them like the app does.
-    """
-    if augment not in AUGMENT_VERSIONS:
-        raise ValueError(f"augment must be one of {AUGMENT_VERSIONS}")
-    numpy_ops = [RandomDownscale(), RandomJPEG()] if augment == "v1" else [RandomSmallFace(), RandomDownscale(), RandomJPEG()]
+def build_train_transform(input_size: int = config.INPUT_SIZE, mean=config.IMAGENET_MEAN, std=config.IMAGENET_STD):
+    """Augmentations: compression, resolution loss, blur, colour, flip, random crop."""
+    numpy_ops = [RandomDownscale(), RandomJPEG()]
     tensor_ops = v2.Compose([
         v2.RandomResizedCrop(input_size, scale=(0.65, 1.0), ratio=(0.85, 1.18), antialias=True),
         v2.RandomHorizontalFlip(),
@@ -135,11 +77,9 @@ def build_train_transform(input_size: int = config.INPUT_SIZE, mean=config.IMAGE
 
 
 def build_eval_transform(input_size: int = config.INPUT_SIZE, crop_size: int = config.CROP_SIZE,
-                         mean=config.IMAGENET_MEAN, std=config.IMAGENET_STD, degrade: Degrade | None = None):
-    """Identical to the app's preprocessing (core.preprocessing.to_tensor), optionally after a fixed degradation."""
-    if degrade is None:
-        return lambda rgb: to_tensor(rgb, input_size=input_size, crop_size=crop_size, mean=mean, std=std)
-    return lambda rgb: to_tensor(degrade(rgb), input_size=input_size, crop_size=crop_size, mean=mean, std=std)
+                         mean=config.IMAGENET_MEAN, std=config.IMAGENET_STD):
+    """Identical to the app's preprocessing (core.preprocessing.to_tensor)."""
+    return lambda rgb: to_tensor(rgb, input_size=input_size, crop_size=crop_size, mean=mean, std=std)
 
 
 class FaceCropDataset(Dataset):

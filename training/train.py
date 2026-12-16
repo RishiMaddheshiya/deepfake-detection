@@ -26,9 +26,7 @@ from torch.utils.data import DataLoader
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
 from core.model import build_model, count_parameters  # noqa: E402
-from training.dataset import (  # noqa: E402
-    AUGMENT_VERSIONS, FaceCropDataset, build_eval_transform, build_train_transform, read_manifest,
-)
+from training.dataset import FaceCropDataset, build_eval_transform, build_train_transform, read_manifest  # noqa: E402
 
 
 def set_seed(seed: int) -> None:
@@ -80,8 +78,6 @@ def main() -> None:
     ap.add_argument("--patience", type=int, default=3, help="early stopping on validation video AUC")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--augment", default="small-faces", choices=AUGMENT_VERSIONS,
-                    help="v1 = first model's recipe; small-faces adds 40-160 px compressed, upscaled faces")
     ap.add_argument("--no-pretrained", action="store_true", help="debug only: random init")
     ap.add_argument("--limit", type=int, default=0, help="debug only: cap samples per split")
     args = ap.parse_args()
@@ -105,8 +101,7 @@ def main() -> None:
     if leak and not args.limit:
         raise RuntimeError(f"Identity leakage between train and val: {sorted(leak)[:10]}")
     n_pos, n_neg = int(train_df["label"].sum()), int((1 - train_df["label"]).sum())
-    print(f"device={device} train={len(train_df)} (real {n_neg} / fake {n_pos}) val={len(val_df)} "
-          f"compression={sorted(train_df['compression'].unique())} augment={args.augment}", flush=True)
+    print(f"device={device} train={len(train_df)} (real {n_neg} / fake {n_pos}) val={len(val_df)}", flush=True)
 
     model = build_model(args.arch, pretrained=not args.no_pretrained).to(device)
     model = model.to(memory_format=torch.channels_last)
@@ -115,7 +110,7 @@ def main() -> None:
 
     loader_kw = dict(num_workers=args.workers, pin_memory=amp, worker_init_fn=_worker_seed,
                      persistent_workers=args.workers > 0)
-    train_loader = DataLoader(FaceCropDataset(train_df, args.data, build_train_transform(config.INPUT_SIZE, mean, std, args.augment)),
+    train_loader = DataLoader(FaceCropDataset(train_df, args.data, build_train_transform(config.INPUT_SIZE, mean, std)),
                               batch_size=args.batch_size, shuffle=True, drop_last=True, **loader_kw)
     val_loader = DataLoader(FaceCropDataset(val_df, args.data, build_eval_transform(config.INPUT_SIZE, config.CROP_SIZE, mean, std)),
                             batch_size=args.batch_size * 2, shuffle=False, **loader_kw)
@@ -167,7 +162,6 @@ def main() -> None:
                 "face_detector": config.FACE_DETECTOR_PATH.name, "mean": list(mean), "std": list(std),
                 "threshold": 0.5, "threshold_source": "default (run training/evaluate.py to calibrate on validation)",
                 "parameters": count_parameters(model), "best_epoch": epoch, "best_val_video_auc": best,
-                "augment": args.augment, "compression": sorted(train_df["compression"].unique().tolist()),
                 "train_args": vars(args),
                 "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "torch_version": torch.__version__,
