@@ -10,6 +10,7 @@ The same `clip_preprocess` is used when extracting training features and in the 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Sequence
 
@@ -70,8 +71,7 @@ class AIImageDetector:
         self.threshold = float(meta["threshold"])
         self.input_size = int(meta.get("input_size", 224))
         if not torch.cuda.is_available():
-            from core.inference import set_cpu_threads
-            set_cpu_threads()
+            torch.set_num_threads(max(1, os.cpu_count() or 1))
         model = CLIPVisionModel(CLIPVisionConfig(**meta["vision_config"]))
         state = {k: v.float() for k, v in load_file(str(vision_weights)).items()}
         missing, unexpected = model.load_state_dict(state, strict=False)

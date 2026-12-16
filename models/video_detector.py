@@ -14,7 +14,7 @@ from core.aggregation import OverallVerdict, VideoSummary, combine, summarise_vi
 from core.face_detection import FaceDetector
 from core.frame_extraction import VideoInfo, iter_frames, read_video_info, sample_indices
 from core.inference import DeepfakeClassifier
-from models.image_detector import FaceResult, annotate, build_face_results, crop_faces, face_sizes
+from models.image_detector import FaceResult, annotate, build_face_results, crop_faces
 
 THUMB_WIDTH = 480
 CHUNK_FRAMES = 8  # frames whose faces are classified together in one batch
@@ -94,15 +94,12 @@ class VideoDetector:
 
         def flush() -> None:
             all_crops = [c for _, _, _, crops in pending for c in crops]
-            sizes = [s for _, _, boxes, _ in pending for s in face_sizes(boxes)]
-            probs = self.classifier.predict(all_crops, sizes).tolist()
-            small = self.classifier.uses_small_model(sizes)
+            probs = self.classifier.predict(all_crops).tolist()
             ai_probs = (self.ai_detector.predict([f[:, :, ::-1] for _, f, _, _ in pending]).tolist()
                         if self.ai_detector is not None else [None] * len(pending))
             pos = 0
             for (idx, frame, boxes, crops), ai_p in zip(pending, ai_probs):
-                faces = build_face_results(boxes, crops, probs[pos:pos + len(crops)], self.classifier.threshold, margin,
-                                           small[pos:pos + len(crops)])
+                faces = build_face_results(boxes, crops, probs[pos:pos + len(crops)], self.classifier.threshold, margin)
                 pos += len(crops)
                 frames.append(FrameResult(idx, idx / info.fps, faces, _thumbnail(annotate(frame, faces)), ai_p))
             pending.clear()

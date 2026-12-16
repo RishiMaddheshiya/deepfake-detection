@@ -23,5 +23,4 @@ outputs/evaluation/predictions.csv
 # Notebook copies containing the private FF++ download link
 *_private.ipynb
 weights_ai/
-weights_small/
 aifeat/

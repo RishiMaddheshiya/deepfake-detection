@@ -23,7 +23,6 @@ class FaceResult:
     p_fake: float
     verdict: str
     confidence: float
-    small_model: bool = False   # judged by the small-face model
 
     @property
     def p_real(self) -> float:
@@ -51,19 +50,13 @@ def crop_faces(frame_bgr: np.ndarray, boxes: list[FaceBox], classifier: Deepfake
     return [crop_face(frame_bgr, b, margin=margin, out_size=classifier.crop_size) for b in boxes]
 
 
-def face_sizes(boxes: list[FaceBox]) -> list[int]:
-    return [max(b.w, b.h) for b in boxes]
-
-
 def build_face_results(
-    boxes: list[FaceBox], crops: list[np.ndarray], probs: list[float], threshold: float, margin: float,
-    small_flags: list[bool] | None = None,
+    boxes: list[FaceBox], crops: list[np.ndarray], probs: list[float], threshold: float, margin: float
 ) -> list[FaceResult]:
     results = []
-    flags = small_flags or [False] * len(boxes)
-    for i, (box, crop, p, small) in enumerate(zip(boxes, crops, probs, flags)):
+    for i, (box, crop, p) in enumerate(zip(boxes, crops, probs)):
         verdict = face_verdict(p, threshold, margin)
-        results.append(FaceResult(i + 1, box, crop, float(p), verdict, confidence(p, verdict), bool(small)))
+        results.append(FaceResult(i + 1, box, crop, float(p), verdict, confidence(p, verdict)))
     return results
 
 
@@ -83,10 +76,8 @@ class ImageDetector:
         start = time.perf_counter()
         boxes, skipped_small = self.face_detector.detect_with_stats(image_bgr)
         crops = crop_faces(image_bgr, boxes, self.classifier)
-        sizes = face_sizes(boxes)
-        probs = self.classifier.predict(crops, sizes).tolist()
-        faces = build_face_results(boxes, crops, probs, self.classifier.threshold, margin,
-                                   self.classifier.uses_small_model(sizes))
+        probs = self.classifier.predict(crops).tolist()
+        faces = build_face_results(boxes, crops, probs, self.classifier.threshold, margin)
         summary = summarise_image([f.p_fake for f in faces], self.classifier.threshold, margin)
         ai_p = ai_verdict = ai_threshold = None
         if self.ai_detector is not None:

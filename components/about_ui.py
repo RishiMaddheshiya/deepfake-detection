@@ -10,9 +10,7 @@ PIPELINE = [
                                 "and a linear head estimates the probability that it was made by an AI generator."),
     ("Detect faces", "OpenCV YuNet finds every face; faces under 40 px are skipped as too small to judge."),
     ("Crop", "Each box is enlarged 1.3× to keep blending edges in view, then resized to 256 px."),
-    ("Classify", f"EfficientNet-B0 scores the centre 224 px and returns the probability that the face is fake. "
-                 f"Faces under {config.SMALL_FACE_MAX_PX} px go to a second EfficientNet-B0 retrained on compressed "
-                 "and small faces; its score is put on the same scale."),
+    ("Classify", "EfficientNet-B0 scores the centre 224 px and returns the probability that the face is fake."),
     ("Decide", "Scores near each detector's calibrated threshold are reported as Uncertain. A video's verdict needs a "
                "high average score and a minimum share of suspicious frames. The overall verdict is Fake if either "
                "detector is confident, Real only if every check that could run says Real."),

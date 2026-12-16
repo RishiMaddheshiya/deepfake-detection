@@ -31,8 +31,6 @@ class Spec:
 
 FACE_SWAP = Spec("face-swap model", (config.WEIGHTS_FILENAME, config.META_FILENAME), config.WEIGHTS_DIR,
                  config.MODEL_REPO_ID, config.META_FILENAME, ("arch", "threshold"))
-SMALL_FACE = Spec("small-face model", (config.WEIGHTS_FILENAME, config.META_FILENAME), config.SMALL_FACE_WEIGHTS_DIR,
-                  config.SMALL_FACE_MODEL_REPO_ID, config.META_FILENAME, ("arch", "threshold"))
 AI_GENERATED = Spec("AI-generated detector", config.AI_FILES, config.AI_WEIGHTS_DIR, config.AI_MODEL_REPO_ID,
                     "ai_meta.json", ("vision_config", "threshold"))
 
@@ -91,29 +89,9 @@ def ai_model_status() -> dict:
     return _status(AI_GENERATED)
 
 
-def small_face_model_status() -> dict:
-    return _status(SMALL_FACE)
-
-
-def _load(spec: Spec) -> DeepfakeClassifier:
-    paths, _ = _locate(spec, download=True)
-    return DeepfakeClassifier(paths[config.WEIGHTS_FILENAME], _read_meta(spec, paths[config.META_FILENAME]))
-
-
-def load_classifier():
-    """The face-swap classifier: two models routed by face size, or the main model alone when the small-face
-    model is switched off or cannot be loaded (the app keeps working with one model)."""
-    main = _load(FACE_SWAP)
-    if not (config.SMALL_FACE_MODEL_REPO_ID or SMALL_FACE.local_dir.is_dir()):
-        return main
-    try:
-        small = _load(SMALL_FACE)
-    except ModelUnavailableError as exc:
-        print(f"[model_loader] small-face model unavailable, using one model for all faces: {exc}", flush=True)
-        return main
-    from core.inference import SizeRoutedClassifier
-
-    return SizeRoutedClassifier(main, small, config.SMALL_FACE_MAX_PX)
+def load_classifier() -> DeepfakeClassifier:
+    paths, _ = _locate(FACE_SWAP, download=True)
+    return DeepfakeClassifier(paths[config.WEIGHTS_FILENAME], _read_meta(FACE_SWAP, paths[config.META_FILENAME]))
 
 
 def load_ai_detector():
