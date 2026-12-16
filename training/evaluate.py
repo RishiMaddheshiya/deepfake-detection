@@ -5,10 +5,15 @@
    - FF++ test split (Deepfakes, Face2Face, FaceSwap, NeuralTextures; never seen in training)
    - FaceShifter test videos (a manipulation method excluded from training)
    - DeepFakeDetection (a different dataset, cross-dataset generalisation)
+   - FF++ c40 test videos, if the manifest has them (heavy H.264 compression)
+   - Small faces: the c23 test crops re-rendered as 96 / 64 / 48 px faces with JPEG 60, then upscaled the way
+     the app upscales small faces (phone and messaging-app video)
 3. Writes metrics.json, RESULTS.md, confusion-matrix and ROC plots and per-frame predictions.
 
 Usage:
     python -m training.evaluate --data /data/faces --weights weights/ --out outputs/evaluation
+    # an older model, with its own deployed threshold, on the same data (for before/after comparisons):
+    python -m training.evaluate --data /data/faces --weights old_weights/ --out eval_old --keep-threshold
 """
 from __future__ import annotations
 
@@ -34,9 +39,10 @@ from torch.utils.data import DataLoader  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
 from core.inference import DeepfakeClassifier  # noqa: E402
-from training.dataset import FaceCropDataset, build_eval_transform, read_manifest  # noqa: E402
+from training.dataset import Degrade, FaceCropDataset, build_eval_transform, read_manifest  # noqa: E402
 
 TEST_METHODS = ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures"]
+SMALL_FACE_TESTS = [(96, 60), (64, 60), (48, 60)]   # (face size in px, JPEG quality)
 
 
 def metrics(y: np.ndarray, p: np.ndarray, threshold: float) -> dict:
@@ -112,6 +118,12 @@ def write_markdown(res: dict, path: Path) -> None:
               "| Method | Videos (fake) | Frame AUC | Video AUC | Video recall |", "|---|---|---|---|---|"]
     for method, m in res["per_method"].items():
         lines.append(f"| {method} | {m['n_fake_videos']} | {m['frame_auc']:.3f} | {m['video_auc']:.3f} | {m['video_recall']:.3f} |")
+    fp = res["dataset"].get("face_px")
+    if fp:
+        lines += ["", "## Detected face sizes (px, longer side of the face box)", "",
+                  "| Set | Faces | 5% | 25% | Median | 75% |", "|---|---|---|---|---|---|"]
+        for name, d in fp.items():
+            lines.append(f"| {name} | {int(d['count'])} | {d['5%']:.0f} | {d['25%']:.0f} | {d['50%']:.0f} | {d['75%']:.0f} |")
     t = res.get("training")
     if t:
         lines += ["", "## Training vs. validation (not test)", "",
@@ -129,6 +141,8 @@ def main() -> None:
     ap.add_argument("--out", default=str(config.EVAL_DIR))
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--keep-threshold", action="store_true",
+                    help="use the threshold already in model_meta.json (do not recalibrate or rewrite it)")
     args = ap.parse_args()
 
     wdir, out = Path(args.weights), Path(args.out)
@@ -139,35 +153,51 @@ def main() -> None:
     model, device = clf.model, clf.device
     amp = device.type == "cuda"
 
+    def score(frame: pd.DataFrame, degrade: Degrade | None = None, label: str = "") -> np.ndarray:
+        tf = build_eval_transform(clf.input_size, clf.crop_size, clf.mean, clf.std, degrade)
+        loader = DataLoader(FaceCropDataset(frame, args.data, tf), batch_size=args.batch_size, num_workers=args.workers)
+        probs = np.zeros(len(frame), dtype=np.float32)
+        with torch.inference_mode():
+            for x, _, idx in loader:
+                with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
+                    logits = model(x.to(device))
+                probs[idx.numpy()] = torch.sigmoid(logits.float().squeeze(1)).cpu().numpy()
+                print(f"\r{label}{idx[-1].item() + 1}/{len(frame)}", end="", flush=True)
+        print()
+        return probs
+
     df = read_manifest(args.data)
     df = df[df["split"].isin(["val", "test", "test_faceshifter", "dfd"])].reset_index(drop=True)
-    tf = build_eval_transform(clf.input_size, clf.crop_size, clf.mean, clf.std)
-    loader = DataLoader(FaceCropDataset(df, args.data, tf), batch_size=args.batch_size, num_workers=args.workers)
-    probs = np.zeros(len(df), dtype=np.float32)
-    with torch.inference_mode():
-        for x, _, idx in loader:
-            with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
-                logits = model(x.to(device))
-            probs[idx.numpy()] = torch.sigmoid(logits.float().squeeze(1)).cpu().numpy()
-            print(f"\r{idx[-1].item() + 1}/{len(df)}", end="", flush=True)
-    print()
-    df["p"] = probs
+    df["p"] = score(df)
     df.drop(columns=["path"]).to_csv(out / "predictions.csv", index=False)
 
     val = df[df["split"] == "val"]
-    threshold = youden_threshold(val["label"].to_numpy(), val["p"].to_numpy())
-    meta.update({"threshold": round(threshold, 4),
-                 "threshold_source": "Youden's J on the FF++ validation split (frame level)"})
-    meta_path.write_text(json.dumps(meta, indent=2))
+    if args.keep_threshold:
+        threshold = float(meta["threshold"])
+    else:
+        threshold = youden_threshold(val["label"].to_numpy(), val["p"].to_numpy())
+        levels = "/".join(sorted(val["compression"].unique()))
+        meta.update({"threshold": round(threshold, 4),
+                     "threshold_source": f"Youden's J on the FF++ {levels} validation split (frame level)"})
+        meta_path.write_text(json.dumps(meta, indent=2))
 
-    test = df[df["split"] == "test"]
+    is_c23 = df["compression"] == "c23"
+    test = df[(df["split"] == "test") & is_c23]
     test_real = test[test["label"] == 0]
     evaluations = {"ffpp_test": evaluate_subset(test, threshold, "FF++ c23 test (4 seen methods)")}
-    fs = df[df["split"] == "test_faceshifter"]
+    test40 = df[(df["split"] == "test") & (df["compression"] == "c40")]
+    if len(test40) and test40["label"].nunique() == 2:
+        evaluations["ffpp_test_c40"] = evaluate_subset(test40, threshold, "FF++ c40 test (heavy compression)")
+    for face_px, quality in SMALL_FACE_TESTS:
+        small = test.drop(columns="p").reset_index(drop=True)
+        small["p"] = score(small, Degrade(face_px, quality), f"{face_px}px ")
+        evaluations[f"small_faces_{face_px}"] = evaluate_subset(
+            small, threshold, f"FF++ c23 test, faces re-rendered at {face_px} px + JPEG {quality}")
+    fs = df[(df["split"] == "test_faceshifter") & is_c23]
     if len(fs):
         evaluations["faceshifter_unseen"] = evaluate_subset(pd.concat([test_real, fs]), threshold,
                                                             "FaceShifter (unseen method)")
-    dfd = df[df["split"] == "dfd"]
+    dfd = df[(df["split"] == "dfd") & is_c23]
     if len(dfd) and dfd["label"].nunique() == 2:
         evaluations["dfd_cross_dataset"] = evaluate_subset(dfd, threshold, "DeepFakeDetection (cross-dataset)")
 
@@ -194,16 +224,21 @@ def main() -> None:
                     "train_loss_at_best": round(best["train_loss"], 4), "val_frame_acc_at_best": round(best["val_frame_acc"], 4),
                     "val_video_auc_at_best": round(best["val_video_auc"], 4), "history": hist}
 
-    counts = (df.groupby(["split", "label"]).agg(videos=("video_key", "nunique"), frames=("p", "size"))
+    counts = (df.groupby(["split", "label", "compression"]).agg(videos=("video_key", "nunique"), frames=("p", "size"))
               .reset_index().to_dict(orient="records"))
+    face_sizes = None
+    if "face_px" in df:
+        face_sizes = {name: {k: round(float(v), 1) for k, v in sub["face_px"].describe(percentiles=[0.05, 0.25, 0.5, 0.75]).items()}
+                      for name, sub in (("ffpp_test_c23", test), ("dfd", dfd)) if len(sub)}
     res = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "model": {"arch": meta["arch"], "parameters": clf.num_parameters, "threshold": round(threshold, 4),
-                  "threshold_source": meta["threshold_source"], "input_size": clf.input_size},
-        "dataset": {"name": "FaceForensics++", "compression": "c23",
+                  "threshold_source": meta["threshold_source"], "input_size": clf.input_size,
+                  "augment": meta.get("augment", "v1"), "train_compression": meta.get("compression", ["c23"])},
+        "dataset": {"name": "FaceForensics++", "compression": "/".join(sorted(df["compression"].unique())),
                     "split_protocol": "official FF++ pair splits (720/140/140 source videos), split by identity",
                     "frames_per_video": "train/val/test: 32 per real, 8 per fake video; DFD: 16 per video",
-                    "counts": counts},
+                    "counts": counts, "face_px": face_sizes},
         "training": training,
         "evaluations": evaluations,
         "per_method": per_method,
