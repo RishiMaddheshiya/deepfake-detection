@@ -26,6 +26,14 @@ WEIGHTS_FILENAME = "model.safetensors"
 META_FILENAME = "model_meta.json"
 HF_TOKEN_ENV = "HF_TOKEN"                            # only needed for a private model repo
 
+# Small-face model: the same EfficientNet-B0 retrained with FF++ c40 videos and a small-faces augmentation.
+# Faces smaller than SMALL_FACE_MAX_PX are judged by it; larger faces by the model above. The 128 px cut
+# was chosen on the FF++ validation split (see README, "Face-swap: two models by face size").
+# Set SMALL_FACE_MODEL_REPO_ID="" to use one model for every face.
+SMALL_FACE_WEIGHTS_DIR = Path(_env("DF_SMALL_FACE_WEIGHTS_DIR", str(ROOT_DIR / "weights_small")))
+SMALL_FACE_MODEL_REPO_ID = _env("SMALL_FACE_MODEL_REPO_ID", "metallurgical/deepfake-effnet-b0-ffpp-v2")
+SMALL_FACE_MAX_PX = int(_env("DF_SMALL_FACE_MAX_PX", "128"))
+
 # Second model: AI-generated image / video detector (frozen CLIP + logistic-regression head)
 AI_WEIGHTS_DIR = Path(_env("DF_AI_WEIGHTS_DIR", str(ROOT_DIR / "weights_ai")))
 AI_MODEL_REPO_ID = _env("AI_MODEL_REPO_ID", "metallurgical/ai-generated-detector-clip")

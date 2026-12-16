@@ -141,6 +141,28 @@ Training stopped early after 9 epochs; the checkpoint from epoch 6 was kept. At 
 |---|---|
 | ![Confusion matrices](outputs/evaluation/confusion_matrix.png) | ![ROC curves](outputs/evaluation/roc_curve.png) |
 
+### Two face-swap models, chosen by face size (deployed)
+
+The model above called a real phone video forwarded on WhatsApp (392×848, faces 50–75 px) Fake. Its per-face scores were 0.63–0.87 for the smallest faces (52–56 px) and 0.04–0.23 for the larger ones (65–71 px). FaceForensics++ hardly contains such faces: 0.29% of training faces are under 80 px, and 95% of c23 test faces are at least 98 px (median 167 px).
+
+A second EfficientNet-B0 was trained with FF++ **c40** videos added to c23 and a *small-faces* augmentation: faces rendered at 40–160 px, JPEG-compressed, then upscaled the way the app does. On its own it was not better. It was clearly better on compressed and small faces, but worse on DeepFakeDetection (video AUC 0.857 → 0.792). So the app now uses **both**: faces under **128 px** go to the small-face model and larger faces to the original one. The small-face model's probability is shifted on the logit scale so that its own threshold (0.900) lands on the app's threshold (0.652); one threshold and one uncertainty band then serve both. Weights: [metallurgical/deepfake-effnet-b0-ffpp-v2](https://huggingface.co/metallurgical/deepfake-effnet-b0-ffpp-v2). If it cannot be loaded, the app falls back to the original model for every face.
+
+| Video-level AUC | Original model alone | Both models by face size |
+|---|---|---|
+| FF++ c23 test | 0.987 | 0.985 |
+| FF++ c40 test | 0.853 | 0.872 |
+| DeepFakeDetection | 0.856 | 0.866 |
+| FaceShifter | 0.690 | 0.691 |
+| c23 test, faces at 96 / 64 / 48 px + JPEG 60 | 0.898 / 0.829 / 0.793 | 0.939 / 0.914 / 0.885 |
+
+On the 48 px test the original model called 39% of real videos fake; the combination calls 1.4%. The WhatsApp video now comes out Real.
+
+How these numbers were produced, and their limits:
+
+- The first four rows come from the saved per-frame predictions of both models, combined offline. In these rows, video score = mean frame score after putting both models on one scale, so the "original model alone" figures differ slightly from the tables above. The small-face rows are the small-face model's own results, because every face in those tests is under 128 px.
+- The 128 px cut was chosen on the validation split, from 100 px and 128 px (balanced accuracy 0.857 vs. 0.871). Combining two models at all was decided **after** seeing test results, so these test figures are not fully blind.
+- The rule looks at pixel size, not image quality. A low-quality video that has been upscaled has large but blurry faces; those go to the original model, which can call them fake. In a check on a 2.5× upscaled frame of the WhatsApp video, the original model scored one such 143 px face 0.93.
+
 ## Screenshots
 
 ![Dashboard](docs/screenshots/dashboard.png)
@@ -224,7 +246,7 @@ The app runs on the free Streamlit Community Cloud straight from this GitHub rep
 4. Under **Advanced settings**, pick **Python 3.12**. No secrets are needed for a public model repo. To use a different model, add `MODEL_REPO_ID = "<repo>"` in Secrets (top-level secrets are exposed as environment variables), and `HF_TOKEN` only if that repo is private.
 5. Deploy, then open the app URL and check that an image and a short video analyse correctly.
 
-`requirements.txt` pulls CPU-only PyTorch, which keeps the install small. The model is loaded lazily on the first analysis and cached with `st.cache_resource`; repeated image analyses are cached with `st.cache_data`. Uploaded videos go to temporary files that are always deleted, frames are sampled (8–96) instead of decoding the whole clip, and only downscaled thumbnails are kept in memory.
+`requirements.txt` pulls CPU-only PyTorch, which keeps the install small. Community Cloud gives an app between 0.078 and 2 CPU cores, so a 24-frame video can take minutes there when the CPU allowance is low; it takes about 13 s on one full core. PyTorch uses as many threads as the container's CPU quota allows (read from the cgroup), not `os.cpu_count()`, which reports the whole host. The Cloud log line `using N CPU thread(s)` shows the value. The model is loaded lazily on the first analysis and cached with `st.cache_resource`; repeated image analyses are cached with `st.cache_data`. Uploaded videos go to temporary files that are always deleted, frames are sampled (8–96) instead of decoding the whole clip, and only downscaled thumbnails are kept in memory.
 
 **Hugging Face Spaces.** Hugging Face no longer offers a built-in Streamlit SDK, and Docker Spaces need a paid plan. With one, the included `Dockerfile` can be used: create a Docker Space, add `sdk: docker` and `app_port: 8501` to its README header, and push the repository.
 
@@ -232,7 +254,7 @@ The app runs on the free Streamlit Community Cloud straight from this GitHub rep
 
 - The face-swap model was trained on a single dataset of face-swap and reenactment fakes from 2018–2019 methods. Performance drops on unseen methods and other datasets (see the FaceShifter and DeepFakeDetection rows). Fully generated images are handled by the separate AI-generated detector, which also misses some new generators.
 - Only faces are analysed. Audio, body and background manipulations are not.
-- Small (< 40 px), profile, occluded or heavily filtered faces reduce reliability.
+- Faces under 40 px are skipped. Faces under 128 px go to the small-face model; large but blurry faces (upscaled low-quality video) are still a weak spot (see "Two face-swap models"). Profile, occluded or heavily filtered faces also reduce reliability.
 - Sensitive to compression it never saw in training. In our checks, a real face that scored 0.004 as a still photo scored 0.65 on average after re-encoding with the old MPEG-4 Part 2 (`mp4v`) codec, while the same clip encoded with H.264 scored 0.11 (Real). Old scanned photos can land in the Uncertain band for the same reason.
 - A probability is not proof. Use results as one signal among others, never as the sole basis for a decision about a person.
 

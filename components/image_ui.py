@@ -114,8 +114,13 @@ def render() -> None:
                 stats_row([("Real probability", f"{face.p_real:.1%}"), ("Fake probability", f"{face.p_fake:.1%}"),
                            ("Confidence", f"{face.confidence:.1%}"), ("Detector score", f"{face.box.score:.2f}")])
                 st.markdown(evidence_meter(face.p_fake, result.threshold, margin), unsafe_allow_html=True)
+                size = max(face.box.w, face.box.h)
+                st.caption(f"{size} px face, judged by the "
+                           + (f"small-face model (faces under {config.SMALL_FACE_MAX_PX} px)." if face.small_model
+                              else "main face-swap model."))
 
     table = pd.DataFrame([{"Face": f.index, "Verdict": f.verdict, "Real": round(f.p_real, 4), "Fake": round(f.p_fake, 4),
+                           "Model": "small-face" if f.small_model else "main",
                            "Box (x, y, w, h)": str(f.box.as_tuple())} for f in result.faces])
     st.download_button("Download face results (CSV)", table.to_csv(index=False),
                        file_name=f"{upload.name.rsplit('.', 1)[0]}_faces.csv", mime="text/csv")

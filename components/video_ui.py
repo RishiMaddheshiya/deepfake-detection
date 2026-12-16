@@ -145,6 +145,10 @@ def render() -> None:
 
     stats_row([("Frames analysed", str(s.frames_analysed)), ("Frames with faces", str(s.frames_with_faces)),
                ("Faces detected", str(result.total_faces)), ("Processing time", format_duration(result.seconds))])
+    n_small = sum(f.small_model for fr in result.frames for f in fr.faces)
+    if n_small:
+        st.caption(f"{n_small} of {result.total_faces} faces were under {config.SMALL_FACE_MAX_PX} px and were judged by "
+                   "the small-face model; the rest by the main face-swap model.")
 
     st.markdown("#### Confidence timeline")
     st.plotly_chart(timeline_chart(result), width="stretch", config={"displayModeBar": False})
