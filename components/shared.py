@@ -36,7 +36,7 @@ def get_ai_detector():
 def get_detectors() -> tuple[ImageDetector, VideoDetector]:
     """Loaded lazily on the first analysis and then shared by every session."""
     classifier = load_classifier()
-    face_detector = FaceDetector()
+    face_detector = FaceDetector(min_face_size=config.FACE_SWAP_MIN_SIZE)
     return ImageDetector(classifier, face_detector), VideoDetector(classifier, face_detector)
 
 

@@ -90,9 +90,9 @@ def render() -> None:
                ("Processing time", format_duration(result.seconds))])
 
     skipped = result.extra.get("skipped_small_faces", 0)
-    if skipped:
-        st.warning(f"{skipped} face(s) smaller than {config.FACE_MIN_SIZE}px were ignored by the face-swap check: they are "
-                   "too small to judge reliably. Use a higher-resolution or closer crop.")
+    if skipped and result.faces:
+        st.warning(f"{skipped} face(s) smaller than {config.FACE_SWAP_MIN_SIZE} px were ignored by the face-swap check: "
+                   "they are too small to judge reliably. Use a higher-resolution image or a closer crop.")
 
     left, right = st.columns(2)
     left.image(data, caption="Original", width="stretch")

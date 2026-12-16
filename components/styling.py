@@ -5,10 +5,10 @@ import html
 
 import streamlit as st
 
-from core.aggregation import FAKE, INSUFFICIENT, NO_FACE, REAL, UNCERTAIN
+from core.aggregation import FAKE, INSUFFICIENT, NO_FACE, REAL, SMALL_FACES, UNCERTAIN
 
 NAVY, PANEL, TEXT, MUTED, ACCENT = "#0B1426", "#121E36", "#E6ECF8", "#8C9AB8", "#8FA8FF"
-VERDICT_HEX = {REAL: "#3DD9A4", FAKE: "#FF5D73", UNCERTAIN: "#F5B44A", NO_FACE: MUTED, INSUFFICIENT: MUTED}
+VERDICT_HEX = {REAL: "#3DD9A4", FAKE: "#FF5D73", UNCERTAIN: "#F5B44A", NO_FACE: MUTED, INSUFFICIENT: MUTED, SMALL_FACES: MUTED}
 
 PLOTLY_LAYOUT = dict(
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",

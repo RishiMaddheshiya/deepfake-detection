@@ -145,6 +145,9 @@ def render() -> None:
 
     stats_row([("Frames analysed", str(s.frames_analysed)), ("Frames with faces", str(s.frames_with_faces)),
                ("Faces detected", str(result.total_faces)), ("Processing time", format_duration(result.seconds))])
+    if result.small_faces and result.total_faces:
+        st.warning(f"{result.small_faces} face(s) smaller than {config.FACE_SWAP_MIN_SIZE} px were ignored by the "
+                   "face-swap check: they are too small to judge reliably.")
 
     st.markdown("#### Confidence timeline")
     st.plotly_chart(timeline_chart(result), width="stretch", config={"displayModeBar": False})
