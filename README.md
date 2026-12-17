@@ -68,31 +68,42 @@ Face-swap detectors do not see fully generated images: nothing was swapped, so t
 | Backbone | CLIP ViT-B/16 or ViT-L/14 (Hugging Face Transformers), **frozen**; ViT-B/16 is kept unless ViT-L/14 is at least 0.02 better on validation (4x faster on CPU) |
 | Features | v1: pooled output. v2: CLS tokens of intermediate blocks + pooled output (RINE, Koutlis & Papadopoulos, ECCV 2024), layer set chosen on validation |
 | Head | class-balanced, L2-regularised logistic regression |
-| Training data | v1: OpenFake, Community Forensics-Small, real FF++ video frames. v2 adds **AI video frames** (TIP-I2V: CogVideoX-5B, SVD, Open-Sora), real video frames (FF++, Google DFD actors; MSR-VTT is planned for v2.2) and real COCO photos. Every training image is re-encoded as JPEG so file format cannot leak the label |
+| Training data | v1: OpenFake, Community Forensics-Small, real FF++ video frames. v2 adds **AI video frames** (TIP-I2V: CogVideoX-5B, SVD, Open-Sora), real video frames (FF++, Google DFD actors and, from v2.2, general YouTube clips from MSR-VTT) and real COCO photos. Every training image is re-encoded as JPEG so file format cannot leak the label |
 | Validation | v1: held-out Community Forensics generators. v2: also held-out video generators (TIP-I2V Pika, I2VGen-XL) and held-out real photos/videos; selects backbone, layers, C and threshold |
 | Test (used once per version) | OpenFake held-out generators (e.g. Nano Banana Pro, GPT-image, Midjourney 7, Ideogram), DF26 2026 video generators (Veo 3.1, Kling 3.0, Grok Imagine, Wan, Hunyuan, LTX), StyleGAN faces (140k Real and Fake Faces), real FF++ test videos (false-alarm rate) |
 
 Frozen CLIP features are used because they generalise to unseen generators far better than detectors trained end to end (Ojha et al., CVPR 2023; Cozzolino et al., CVPRW 2024). Training runs in `notebooks/kaggle_ai_detector.ipynb`; results are written to `outputs/evaluation_ai/` and shown on the Model performance page.
 
-### Results (current model: v2.1, ViT-B/16, all 12 block CLS tokens + pooled output)
+### Results (current model: v2.2, ViT-B/16, all 12 block CLS tokens + pooled output)
 
-From [`outputs/evaluation_ai/RESULTS.md`](outputs/evaluation_ai/RESULTS.md). Threshold 0.370, chosen on validation. Training accuracy was 0.979.
+From [`outputs/evaluation_ai/RESULTS.md`](outputs/evaluation_ai/RESULTS.md). Threshold 0.331, chosen on validation. Training accuracy was 0.975.
 
 | Evaluation set | Level | Real / Fake | Accuracy | Balanced acc. | Recall | ROC-AUC | FPR |
 |---|---|---|---|---|---|---|---|
-| OpenFake: held-out image generators | image | 2,999 / 3,000 | 0.828 | 0.828 | 0.888 | 0.923 | 0.233 |
-| DF26: 2026 video generators | video | 271 / 2,420 | 0.525 | 0.659 | 0.491 | 0.753 | 0.173 |
-| StyleGAN faces (140k Real and Fake Faces) | image | 2,000 / 2,000 | 0.505 | 0.505 | 0.013 | 0.686 | 0.004 |
-| OpenFake validation: seen generators | image | 1,497 / 1,500 | 0.920 | 0.920 | 0.963 | 0.983 | 0.124 |
+| OpenFake: held-out image generators | image | 2,999 / 3,000 | 0.823 | 0.823 | 0.902 | 0.924 | 0.256 |
+| DF26: 2026 video generators | video | 271 / 2,420 | 0.594 | 0.692 | 0.569 | 0.772 | 0.184 |
+| StyleGAN faces (140k Real and Fake Faces) | image | 2,000 / 2,000 | 0.506 | 0.506 | 0.017 | 0.682 | 0.004 |
+| OpenFake validation: seen generators | image | 1,497 / 1,500 | 0.910 | 0.910 | 0.968 | 0.982 | 0.148 |
 | FF++ real test videos | video | 140 / 0 | 0.993 | n/a | n/a | n/a | 0.007 |
 
 **What this means.**
 
-- **Images.** On image generators it never saw, it reaches AUC 0.92. It catches GPT-image-1.5 (0.97), Nano Banana Pro (0.98), Sora 2 (0.98) and Seedream v5 (1.00) well. It is weaker on FLUX.2-klein (0.68), Recraft v3 (0.67) and Midjourney 7 (0.78), and it flags **23% of real photos** from unfamiliar sources.
-- **Videos.** It catches about half of 2026 AI videos while flagging 17% of real ones. Closed generators are caught most often: Veo 3.1 0.85, Wan 2.6 0.80, Grok Imagine 0.79, Kling 3.0 0.68. Open image-to-video models, which start from a real photo, are mostly missed: Wan 2.2 i2v 0.18, HunyuanVideo i2v 0.23, LTX 2.3 i2v 0.28.
-- **GAN faces.** StyleGAN faces are almost never caught (recall 0.01). The training data is from diffusion-era generators.
-- **Caveat on validation.** Validation scored a video AUC of about 1.0, but its real videos are all faces (DFD actors) and its AI videos are general scenes. That makes it too easy, and "is there a face" may be part of what the model uses. MSR-VTT (general real YouTube clips) is meant to close this gap in v2.2.
-- **Not fully blind.** v2 and v2.1 were designed after seeing v1's test results. The test sets did not change, so they are no longer fully blind.
+- **Images.** On image generators it never saw, it reaches AUC 0.92. It catches GPT-image-1.5 (0.97), Nano Banana Pro (0.98), Sora 2 (0.99) and Seedream v5 (1.00) well. It is weaker on Recraft v3 (0.69), FLUX.2-klein (0.73) and Midjourney 7 (0.80). It flags **26% of real photos** from unfamiliar sources.
+- **Videos.** It catches 57% of 2026 AI videos and flags 18% of real ones. Closed generators are caught most often: Veo 3.1 0.88, Wan 2.6 0.88, Grok Imagine 0.85, Kling 3.0 0.74. Open image-to-video models, which start from a real photo, are mostly missed: Wan 2.2 i2v 0.20, HunyuanVideo i2v 0.26, LTX 2.3 i2v 0.37.
+- **GAN faces.** StyleGAN faces are almost never caught (recall 0.02). The training data is from diffusion-era generators.
+- **Caveat on validation.** Video validation AUC is still about 1.0 (0.999). Its AI videos come from older TIP-I2V generators (Pika, I2VGen-XL), which are easy compared with the 2026 generators in DF26. Validation therefore says little about how the model ranks hard videos.
+- **Not fully blind.** v2, v2.1 and v2.2 were designed after seeing earlier test results. The test sets did not change, so they are no longer fully blind.
+- **Mixed precision.** The v2.2 training features were extracted on CPU (float32) and the DF26 and StyleGAN test features on GPU (float16). The two give very slightly different features.
+
+#### Why v2.2 was deployed although one rule failed
+
+Three rules were set before the v2.2 results were seen:
+
+1. DF26 video balanced accuracy must beat v2.1 (0.659): v2.2 reached **0.692**. Passed.
+2. OpenFake image AUC may not fall by more than 0.01 (0.923): v2.2 reached **0.924**. Passed.
+3. False alarms on real videos may not rise: FF++ real stayed at 0.007, but DF26 real rose from 0.173 to **0.184**. **Failed.**
+
+The third rule failed by 3 of 271 real DF26 videos (47 → 50 flagged). False alarms on real photos also rose, from 23.3% to 25.6% (OpenFake test); no rule covered photos. In exchange, v2.2 catches more AI videos from every DF26 generator (recall 0.491 → 0.569; for example, LTX 2.3 t2v 0.37 → 0.55 and Wan 2.6 0.80 → 0.88). Video AUC rose from 0.753 to 0.772. The project owner chose v2.2 for its better detection of AI videos and accepted the slightly higher false-alarm rate. v2.1 remains available at [metallurgical/ai-generated-detector-clip](https://huggingface.co/metallurgical/ai-generated-detector-clip) and can be restored by setting `AI_MODEL_REPO_ID`.
 
 ### Version history
 
@@ -100,7 +111,8 @@ From [`outputs/evaluation_ai/RESULTS.md`](outputs/evaluation_ai/RESULTS.md). Thr
 |---|---|---|---|---|
 | v1 | pooled CLIP features; only real video frames in training | 0.809 / 0.575 | 0.302 / 0.126 | [`v1`](outputs/evaluation_ai_history/v1/RESULTS.md) |
 | v2 | intermediate-layer features, AI video frames. **Bug:** the real-video sources did not load, so training had AI video frames only | 0.930 / 0.200 | 0.909 / **0.627** | [`v2`](outputs/evaluation_ai_history/v2/RESULTS.md) |
-| v2.1 | v2 with FF++ and DFD real video frames (MSR-VTT failed to download) | 0.923 / 0.233 | 0.491 / 0.173 | [`current`](outputs/evaluation_ai/RESULTS.md) |
+| v2.1 | v2 with FF++ and DFD real video frames (MSR-VTT failed to download) | 0.923 / 0.233 | 0.491 / 0.173 | [`v2.1`](outputs/evaluation_ai_history/v2.1/RESULTS.md) |
+| v2.2 | v2.1 plus 1,500 real MSR-VTT YouTube clips; ViT-B/16 only | 0.924 / 0.256 | 0.569 / 0.184 | [`current`](outputs/evaluation_ai/RESULTS.md) |
 
 v1 learned "video frame = real" and v2 learned "video frame = AI", two opposite shortcuts. v2's high video recall came from flagging almost every video, including 63% of real ones. A check in `training/ai_train_eval.py` now refuses to train when only one class of video frames is present.
 

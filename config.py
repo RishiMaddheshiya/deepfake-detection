@@ -28,7 +28,7 @@ HF_TOKEN_ENV = "HF_TOKEN"                            # only needed for a private
 
 # Second model: AI-generated image / video detector (frozen CLIP + logistic-regression head)
 AI_WEIGHTS_DIR = Path(_env("DF_AI_WEIGHTS_DIR", str(ROOT_DIR / "weights_ai")))
-AI_MODEL_REPO_ID = _env("AI_MODEL_REPO_ID", "metallurgical/ai-generated-detector-clip")
+AI_MODEL_REPO_ID = _env("AI_MODEL_REPO_ID", "metallurgical/ai-generated-detector-clip-v22")  # v2.1: ...-clip
 AI_FILES = ("clip_vision.safetensors", "ai_head.json", "ai_meta.json")
 AI_EVAL_DIR = Path(_env("DF_AI_EVAL_DIR", str(ROOT_DIR / "outputs" / "evaluation_ai")))
 
