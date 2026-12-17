@@ -94,6 +94,21 @@ def load_classifier() -> DeepfakeClassifier:
     return DeepfakeClassifier(paths[config.WEIGHTS_FILENAME], _read_meta(FACE_SWAP, paths[config.META_FILENAME]))
 
 
+def load_image_ai_detector():
+    """Detector for still images: the pretrained model in config.IMAGE_AI_MODEL_REPO_ID, or the CLIP model when
+    that is switched off. A failure is raised (the page then falls back to the CLIP model and says so)."""
+    if not config.IMAGE_AI_MODEL_REPO_ID:
+        return load_ai_detector()
+    from core.ai_detector import PretrainedImageAIDetector
+
+    try:
+        return PretrainedImageAIDetector(config.IMAGE_AI_MODEL_REPO_ID, config.IMAGE_AI_MODEL_REVISION or None,
+                                         config.IMAGE_AI_THRESHOLD)
+    except Exception as exc:
+        raise ModelUnavailableError(f"Image AI-generated detector {config.IMAGE_AI_MODEL_REPO_ID} could not be "
+                                    f"loaded: {type(exc).__name__}: {exc}") from exc
+
+
 def load_ai_detector():
     from core.ai_detector import AIImageDetector
 

@@ -6,7 +6,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import config
-from components.shared import add_history, show_ai_unavailable, analyze_image_cached, detectors_or_stop
+from components.shared import (
+    add_history, analyze_image_cached, detectors_or_stop, image_ai_name, image_ai_note, show_ai_unavailable,
+)
 from components.styling import PLOTLY_LAYOUT, VERDICT_HEX, evidence_meter, pill, stats_row, verdict_block
 from utils.helpers import format_duration
 from utils.validators import ValidationError
@@ -44,7 +46,7 @@ def render() -> None:
                 "other images get the AI-generated check only.")
         return
 
-    detectors_or_stop()
+    detectors_or_stop(for_images=True)
     data = upload.getvalue()
     try:
         with st.spinner("Running the AI-generated and face-swap checks..."):
@@ -66,7 +68,14 @@ def render() -> None:
     with ai_col:
         with st.container(border=True):
             st.markdown("#### AI-generated check")
-            st.caption("Whole image, CLIP-based detector.")
+            model = image_ai_name()
+            if model and "/" in model:
+                st.caption(f"Whole image, pretrained SwinV2 detector ([{model}](https://huggingface.co/{model})), "
+                           "chosen for still images in a comparison on held-out data.")
+            else:
+                st.caption("Whole image, CLIP-based detector.")
+            if image_ai_note():
+                st.caption(image_ai_note())
             if result.ai_p is None:
                 st.markdown(pill("Not available", VERDICT_HEX["No face detected"]), unsafe_allow_html=True)
                 show_ai_unavailable()

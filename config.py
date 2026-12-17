@@ -32,6 +32,15 @@ AI_MODEL_REPO_ID = _env("AI_MODEL_REPO_ID", "metallurgical/ai-generated-detector
 AI_FILES = ("clip_vision.safetensors", "ai_head.json", "ai_meta.json")
 AI_EVAL_DIR = Path(_env("DF_AI_EVAL_DIR", str(ROOT_DIR / "outputs" / "evaluation_ai")))
 
+# Still images use a pretrained SwinV2 classifier from Hugging Face; videos keep the model above. In the comparison
+# in outputs/evaluation_pretrained it had the best image ROC-AUC (OpenFake 0.957 vs. 0.930) and the CLIP model the
+# best video ROC-AUC. Pinned to the exact revision that was evaluated. Set IMAGE_AI_MODEL_REPO_ID="" to use the
+# CLIP model for images too.
+IMAGE_AI_MODEL_REPO_ID = _env("IMAGE_AI_MODEL_REPO_ID", "haywoodsloan/ai-image-detector-deploy")
+IMAGE_AI_MODEL_REVISION = _env("IMAGE_AI_MODEL_REVISION", "4ae1822603cb1ec980c217cfde1ef1b8e0477a16")
+IMAGE_AI_THRESHOLD = float(_env("IMAGE_AI_THRESHOLD", "0.5"))   # the model's own default, as evaluated
+IMAGE_AI_EVAL_DIR = Path(_env("DF_IMAGE_AI_EVAL_DIR", str(ROOT_DIR / "outputs" / "evaluation_pretrained")))
+
 # ---------------------------------------------------------------- model defaults
 # Used when training; at inference time the values stored in model_meta.json win.
 DEFAULT_ARCH = "efficientnet_b0.ra_in1k"

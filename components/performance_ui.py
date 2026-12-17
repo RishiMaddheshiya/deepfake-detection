@@ -5,6 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import config
 from components.shared import cached_ai_model_status, cached_model_status, load_evaluation
 from components.styling import ACCENT, PLOTLY_LAYOUT, VERDICT_HEX, pretty_arch, stats_row
 
@@ -111,6 +112,8 @@ def render() -> None:
     detector = st.radio("Detector", ["AI-generated images and videos", "Face swaps (FaceForensics++)"], horizontal=True)
     if detector.startswith("AI"):
         render_ai()
+        if config.IMAGE_AI_MODEL_REPO_ID:
+            render_pretrained_comparison()
         return
     evaluation = load_evaluation()
     status = cached_model_status()
@@ -188,3 +191,16 @@ def render() -> None:
         st.caption("Training and validation figures are shown for transparency only. The headline numbers above "
                    "come from test data that played no part in training, model selection or threshold choice.")
     st.caption(f"Results generated {evaluation['generated_at']}.")
+
+
+def render_pretrained_comparison() -> None:
+    """Results of training/compare_pretrained.py: why still images use a different model than video frames."""
+    path = config.IMAGE_AI_EVAL_DIR / "RESULTS.md"
+    if not path.exists():
+        return
+    with st.container(border=True):
+        st.markdown("#### Comparison with pretrained detectors (why still images use SwinV2)")
+        st.caption("Same held-out data for every model: OpenFake test images and a DF26 video subset. "
+                   "Read from outputs/evaluation_pretrained.")
+        text = path.read_text(encoding="utf-8")
+        st.markdown(text.split("\n", 2)[-1])

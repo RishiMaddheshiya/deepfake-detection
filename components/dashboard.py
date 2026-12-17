@@ -4,6 +4,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+import config
+
 from components.shared import cached_ai_model_status, cached_model_status, go_to, load_evaluation
 from components.styling import ACCENT, VERDICT_HEX, esc, pill, pretty_arch, stats_row
 
@@ -26,7 +28,11 @@ def _ai_card(status: dict, evaluation: dict | None) -> None:
                 items.append(("ROC-AUC, 2026 video generators", f"{ev['df26']['video'].get('roc_auc', 0):.3f}"))
             if items:
                 stats_row(items)
-        st.caption("CLIP vision transformer + linear head, run on the whole image or frame. "
+        st.caption("Video frames: CLIP vision transformer + linear head (numbers above). "
+                   f"Still images: pretrained SwinV2 ({config.IMAGE_AI_MODEL_REPO_ID}), image ROC-AUC 0.957 on the same "
+                   f"OpenFake test images in the comparison on Model performance. Source: {status['source']}."
+                   if config.IMAGE_AI_MODEL_REPO_ID else
+                   "CLIP vision transformer + linear head, run on the whole image or frame. "
                    f"Source: {status['source']}.")
 
 

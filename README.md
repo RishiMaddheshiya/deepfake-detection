@@ -124,6 +124,14 @@ Flag rates use each model's own threshold (0.331 for v2.2, 0.5 for the others). 
 - **Videos.** Ateeqq calls almost every video frame AI-generated (98% of real videos flagged). Community Forensics is cautious and misses most 2026 AI videos at its default threshold.
 - The DF26 numbers for v2.2 here (AUC 0.786) differ from the full evaluation above (0.772) because this is a subset with 4 frames per clip instead of 8.
 
+**What the app uses now: SwinV2 for still images, v2.2 for video frames.** By the rule above v2.2 would have stayed for everything. The project owner chose to split the work instead, because SwinV2 was clearly better on still images and v2.2 on videos. Points to keep in mind:
+
+- The split was chosen **after** seeing these test results, so the image numbers for SwinV2 are not blind.
+- SwinV2's training data is not documented. If it saw these generators during training, its real-world advantage is smaller than the table shows.
+- On the OpenFake test images, at its default threshold 0.5, SwinV2 flagged 1.8% of real photos and caught 77% of AI images. v2.2 flagged 24% and caught 90%.
+- SwinV2 is large (195 M parameters, about 780 MB), so the first image analysis after the app starts takes longer while it downloads.
+- It is pinned to the evaluated revision (`4ae1822`). Set `IMAGE_AI_MODEL_REPO_ID=""` to use v2.2 for images again. If SwinV2 cannot be loaded, the app falls back to v2.2 and says so on the result.
+
 ### Version history
 
 | Version | Change | OpenFake AUC / FPR | DF26 video recall / FPR | Files |

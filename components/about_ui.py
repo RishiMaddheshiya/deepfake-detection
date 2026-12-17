@@ -6,8 +6,10 @@ import streamlit as st
 import config
 
 PIPELINE = [
-    ("Check for AI generation", "A frozen CLIP vision transformer embeds the whole image (or each sampled video frame) "
-                                "and a linear head estimates the probability that it was made by an AI generator."),
+    ("Check for AI generation", "Each sampled video frame goes through a frozen CLIP vision transformer with a linear "
+                                "head. Still images go through a pretrained SwinV2 classifier from Hugging Face, which "
+                                "scored best on still images in a comparison on held-out data. Both estimate the "
+                                "probability that the picture was made by an AI generator."),
     ("Detect faces", "OpenCV YuNet finds every face; faces under 40 px are skipped as too small to judge."),
     ("Crop", "Each box is enlarged 1.3× to keep blending edges in view, then resized to 256 px."),
     ("Classify", "EfficientNet-B0 scores the centre 224 px and returns the probability that the face is fake."),

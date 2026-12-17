@@ -98,3 +98,47 @@ class AIImageDetector:
                 feats = select_layers(clip_layer_features(self.model, batch), self.layers)
             out.append(torch.sigmoid(feats @ self.w + self.b).numpy())
         return np.concatenate(out).astype(np.float32)
+
+
+FAKE_LABEL_WORDS = ("fake", "ai", "artificial", "generated", "synthetic")
+REAL_LABEL_WORDS = ("real", "human", "hum", "natural", "authentic")
+
+
+class PretrainedImageAIDetector:
+    """A pretrained Hugging Face image classifier used for still images (see config.IMAGE_AI_MODEL_REPO_ID).
+
+    Same interface as AIImageDetector: predict(RGB images) -> P(AI-generated), plus `threshold`. The fake class is
+    found from the model's label names. Images are passed as PIL images, as in training/compare_pretrained.py.
+    """
+
+    def __init__(self, repo: str, revision: str | None = None, threshold: float = 0.5) -> None:
+        from transformers import AutoImageProcessor, AutoModelForImageClassification
+
+        if not torch.cuda.is_available():
+            torch.set_num_threads(max(1, os.cpu_count() or 1))
+        self.processor = AutoImageProcessor.from_pretrained(repo, revision=revision)
+        self.model = AutoModelForImageClassification.from_pretrained(repo, revision=revision).eval()
+        labels = {int(k): str(v).lower() for k, v in self.model.config.id2label.items()}
+        fake = [i for i, n in labels.items()
+                if any(w in n for w in FAKE_LABEL_WORDS) and not any(r in n for r in REAL_LABEL_WORDS)]
+        if len(fake) != 1:
+            raise ValueError(f"cannot tell which class is AI-generated from the labels {labels}")
+        self.fake_index = fake[0]
+        self.threshold = float(threshold)
+        self.num_parameters = sum(p.numel() for p in self.model.parameters())
+        self.name = repo
+        self.meta = {"repo": repo, "revision": revision, "labels": labels, "fake_index": self.fake_index,
+                     "threshold": self.threshold, "architecture": type(self.model).__name__}
+
+    @torch.inference_mode()
+    def predict(self, images: Sequence[np.ndarray | Image.Image], batch_size: int = 4) -> np.ndarray:
+        if len(images) == 0:
+            return np.zeros(0, dtype=np.float32)
+        pil = [im.convert("RGB") if isinstance(im, Image.Image) else Image.fromarray(np.ascontiguousarray(im)).convert("RGB")
+               for im in images]
+        out = []
+        for i in range(0, len(pil), batch_size):
+            inputs = self.processor(images=pil[i:i + batch_size], return_tensors="pt")
+            logits = self.model(**inputs).logits.float()
+            out.append(torch.softmax(logits, dim=1)[:, self.fake_index].numpy())
+        return np.concatenate(out).astype(np.float32)
