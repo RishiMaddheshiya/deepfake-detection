@@ -105,6 +105,25 @@ Three rules were set before the v2.2 results were seen:
 
 The third rule failed by 3 of 271 real DF26 videos (47 → 50 flagged). False alarms on real photos also rose, from 23.3% to 25.6% (OpenFake test); no rule covered photos. In exchange, v2.2 catches more AI videos from every DF26 generator (recall 0.491 → 0.569; for example, LTX 2.3 t2v 0.37 → 0.55 and Wan 2.6 0.80 → 0.88). Video AUC rose from 0.753 to 0.772. The project owner chose v2.2 for its better detection of AI videos and accepted the slightly higher false-alarm rate. v2.1 remains available at [metallurgical/ai-generated-detector-clip](https://huggingface.co/metallurgical/ai-generated-detector-clip) and can be restored by setting `AI_MODEL_REPO_ID`.
 
+### Comparison with pretrained detectors from Hugging Face
+
+The app's detector (v2.2) and four popular pretrained detectors scored **the same held-out data**: OpenFake test images (1,000 real, 999 AI) and a fixed DF26 subset (all 271 real clips plus 60 clips per generator, 4 frames each, judged per video). The rule was fixed before the run: a candidate replaces v2.2 only if its ROC-AUC is higher on **both** sets. Full results: [`outputs/evaluation_pretrained/RESULTS.md`](outputs/evaluation_pretrained/RESULTS.md); script: `training/compare_pretrained.py`.
+
+| Model | OpenFake image AUC | DF26 video AUC | DF26 real videos flagged | DF26 AI videos caught |
+|---|---|---|---|---|
+| **This app (v2.2, CLIP ViT-B/16)** | 0.930 | **0.786** | 18% | 59% |
+| [haywoodsloan/ai-image-detector-deploy](https://huggingface.co/haywoodsloan/ai-image-detector-deploy) (SwinV2) | **0.957** | 0.729 | 11% | 46% |
+| [OwensLab/commfor-model-384](https://huggingface.co/OwensLab/commfor-model-384) (Community Forensics, CVPR 2025) | 0.935 | 0.728 | 4% | 21% |
+| [Smogy/SMOGY-Ai-images-detector](https://huggingface.co/Smogy/SMOGY-Ai-images-detector) (Swin) | 0.845 | 0.739 | 28% | 66% |
+| [Ateeqq/ai-vs-human-image-detector](https://huggingface.co/Ateeqq/ai-vs-human-image-detector) (SigLIP) | 0.898 | 0.666 | 98% | 99% |
+
+Flag rates use each model's own threshold (0.331 for v2.2, 0.5 for the others). AUC needs no threshold.
+
+- **Verdict: no candidate replaces v2.2.** v2.2 has the best video AUC. Two candidates score higher on still images: SwinV2 (0.957) and Community Forensics (0.935).
+- **Still images.** SwinV2 is clearly stronger on some image generators, for example Midjourney 7 (AUC 0.997 vs. 0.869) and Recraft v3 (0.987 vs. 0.778). Its model card does not say what it was trained on, so these test generators may be in its training data.
+- **Videos.** Ateeqq calls almost every video frame AI-generated (98% of real videos flagged). Community Forensics is cautious and misses most 2026 AI videos at its default threshold.
+- The DF26 numbers for v2.2 here (AUC 0.786) differ from the full evaluation above (0.772) because this is a subset with 4 frames per clip instead of 8.
+
 ### Version history
 
 | Version | Change | OpenFake AUC / FPR | DF26 video recall / FPR | Files |
